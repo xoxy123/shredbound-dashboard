@@ -244,6 +244,11 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  if(b.dataset.archive){const r=byId(b.dataset.archive);await patch(r,null,true);$('#editor').close();toast('Arkiverat. Kan återställas i Arkiv.');}
  if(b.dataset.restore){const r=byId(b.dataset.restore);await patch(r,null,false);openArchive();toast('Återställt.');}
  }catch(err){toast(err.message);}finally{if(b.isConnected)b.disabled=false;}});
+const dashboards = document.getElementById('dashboards');
+document.getElementById('switch-dashboard').addEventListener('click', () => dashboards.showModal());
+dashboards.addEventListener('click', event => {
+  if (event.target.closest('a') || event.target === dashboards) dashboards.close();
+});
 $('#export-link').href=apiUrl('/api/export');
 $('#refresh').addEventListener('click',()=>{net.at={};load();});$('#archive-open').addEventListener('click',openArchive);
 $('#editor').addEventListener('cancel',e=>{if(formBusy)e.preventDefault();});$('#editor').addEventListener('close',()=>{if(previewUrl){URL.revokeObjectURL(previewUrl);previewUrl=null;}});$('#editor').addEventListener('close',()=>{pendingConfirm=null;if($('#editor #new-code'))$('#editor').innerHTML='';if(onlineSections.includes(section)&&!$('#viewer').open)render();});$('#viewer').addEventListener('close',()=>{$('#review-player')?.pause();$('#viewer').innerHTML='';activeVideo=null;});
