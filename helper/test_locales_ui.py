@@ -109,6 +109,7 @@ class LocalizedPostsUITest(fixtures.PostsUITest):
         expect(thumb).to_have_js_property("naturalWidth", 90)
         expect(thumb).to_have_attribute("src", MOVIE.replace(".mp4", ".cover.jpg"))
         expect(thumb).to_be_visible()
+        expect(self.find("sb-posts [data-state]")).to_have_text("Finns på Mac")
         self.assertLessEqual(thumb.bounding_box()["width"], 108)
         expect(self.find(".post-languages")).to_contain_text("syntetiska berättarrösten")
         expect(self.find(".post-languages")).not_to_contain_text("Spela in rösten")
@@ -183,5 +184,7 @@ class LocalizedPostsUITest(fixtures.PostsUITest):
         expect(self.find(".post-subtitle")).to_have_text("J’ai atterri où ?")
         expect(self.find(".post-export")).to_have_count(0)
         expect(self.find("[data-act=use-video]")).to_have_count(0)
+        handoff = self.find(".post-languages a").last
+        expect(handoff).to_have_attribute("href", self.server.local + "/?plan=second&voice=es&text=fr")
         expect(self.find("[data-cover]")).to_have_count(0)
         self.assertFalse(self.movies or self.received)

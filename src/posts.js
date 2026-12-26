@@ -59,11 +59,12 @@ export function postText(target,title,copy) {
   return text;
 }
 
-export function stageLabel(d) {
+export function stageLabel(d,available=false) {
   if (d.live) return 'Publicerad';
   if (d.prepared) return 'Förberedd';
   if (d.job) return 'I Chrome';
   if (d.filename) return 'Video klar';
+  if (available) return 'Finns på Mac';
   return d.checks?.some(Boolean) ? 'Spelar in' : 'Att spela in';
 }
 
@@ -285,8 +286,9 @@ class Posts extends Base {
     // Older English drafts and their IndexedDB entries use the unmodified plan ID.
     const id=pair==='en-en'?p.id:p.id+':'+pair;
     const path=moviePath(p.id,pair);
-    const movie=location.origin===local&&p.exports?.[pair]===path?path:null;
-    return {voice,text,pair,id,movie,spoken:p.locales?.[voice],written:p.locales?.[text]};
+    const available=p.exports?.[pair]===path;
+    const movie=location.origin===local&&available?path:null;
+    return {voice,text,pair,id,movie,available,spoken:p.locales?.[voice],written:p.locales?.[text]};
   }
   draft(p=this.plan) {
     const {id,written}=this.variant(p);
@@ -326,10 +328,10 @@ class Posts extends Base {
       const d=this.draft(p);
       return `<button class="post-item" data-pick="${i}" aria-pressed="${i===this.index}">
         <span>${number(i+1)}</span><span><strong>${escape(p.title)}</strong>
-        <small>${p.locales?this.variant(p).pair.toUpperCase()+' · ':''}${accounts[d.target][1]} · ${stageLabel(d)}</small></span></button>`;
+        <small>${p.locales?this.variant(p).pair.toUpperCase()+' · ':''}${accounts[d.target][1]} · ${stageLabel(d,this.variant(p).available)}</small></span></button>`;
     }).join('');
   }
-  languagePanel({voice,text,written,movie,pair}) {
+  languagePanel({voice,text,written,movie,available,pair}) {
     if(!written)return '';
     const p=this.plan;
     const select=(name,label,value)=>`<label>${label}<select data-lang="${name}">
@@ -352,7 +354,8 @@ class Posts extends Base {
           <small hidden data-cover-error>Omslaget kunde inte visas.</small>`:''}
       </div>
       <p class="post-tip">Öppna med en kort rad i vitt och lyft sista orden i limegrönt. <a href="https://www.instagram.com/endlesspeaks.game/reel/DhFvhKdPZ5V/" target="_blank" rel="noopener noreferrer">Se exemplet från @endlesspeaks.game ↗</a></p>
-      <p class="post-tip">${movie?
+      <p class="post-tip">${available&&!movie?
+        `<a href="${local}/?plan=${p.id}&amp;voice=${voice}&amp;text=${text}" target="_blank" rel="noopener noreferrer">Öppna färdig film och omslag på din Mac ↗</a>`:movie?
         'Lyssna igenom den syntetiska berättarrösten och kontrollera undertexterna. <b>Använd video</b> lägger just den här filmen i ditt utkast. Du publicerar själv.':
         `Spela in rösten på ${languages[voice].toLowerCase()} och bifoga ljudet när du gör filmen. Kontrollera tiderna i SRT-mallen mot rösten. Språkvalet byter bara manus och text.`}</p>
       ${movie?`<div class="post-export">
@@ -498,8 +501,10 @@ class Posts extends Base {
       if(this.loadingMovie===controller){this.loadingMovie=null;this.refresh();}
     }
     if(this.selection!==token)return;
-    if(attach)await this.attach(new File([blob],name,{type:'video/mp4'}));
-    else downloadFile(name,blob);
+    if(attach) {
+      await this.attach(new File([blob],name,{type:'video/mp4'}));
+      if(this.draft()===d&&d.filename===name)this.find('.post-publish').scrollIntoView({block:'start'});
+    } else downloadFile(name,blob);
   }
   async attach(file) {
     const d=this.draft(), {id}=this.variant(),token=this.selection;
@@ -531,7 +536,7 @@ class Posts extends Base {
     mark.hidden=!d.filename;
     mark.disabled=Boolean(this.storing||this.loadingMovie||d.busy||(d.job&&!d.prepared&&!d.manual));
     mark.textContent=d.live?'Ångra publiceringsmarkering':'Markera som publicerad';
-    this.find('[data-state]').textContent=stageLabel(d);
+    this.find('[data-state]').textContent=stageLabel(d,this.variant().available);
     this.warn(invalid?'Shorts kräver stående eller kvadratisk video på högst tre minuter.':
       d.live?'Markerad som publicerad av dig.':d.message || '');
     this.list();
