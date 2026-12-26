@@ -1,0 +1,441 @@
+// Posts are device-local. Never write scripts or recordings to public dashboard records.
+const local = 'http://127.0.0.1:47328';
+const key = 'shredbound.posts.v1';
+const ig = 'instagram:shredbound.game', tt = 'tiktok:shredbound.official', yt = 'youtube:shredbound';
+export const accounts = {
+  [ig]: ['Instagram Reels', '@shredbound.game', 'https://www.instagram.com/'],
+  [tt]: ['TikTok', '@shredbound.official', 'https://www.tiktok.com/tiktokstudio/upload'],
+  [yt]: ['YouTube Shorts', '@ShredBound', 'https://www.youtube.com/upload'],
+  'tiktok:shredbound.clips': ['TikTok · klippare', '@shredbound.clips', 'https://www.tiktok.com/tiktokstudio/upload']
+};
+const escape = value => String(value ?? '').replace(/[&<>"']/g, c =>
+  ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const has = (o,k) => Object.hasOwn(o,k);
+const number = n => String(n).padStart(2,'0');
+const formats = {
+  Dghaf4ix9HK: ['172 000', 'Tänk om', 'En fråga tar bort risken med att krascha. Tittaren hinner välja sitt eget trick innan spelet presenteras.'],
+  DgsXEDfIBoY: ['118 000', 'Hur gick det där?', 'En oväntad landning följs av en förklaring. En miss och en ny träff i spelet testar förklaringen.'],
+  DhN3avSBnmy: ['106 000', 'Fel favorit', 'Utvecklaren har byggt en park men åker helst utanför den. Varje ny linje visar varför.'],
+  'Dg2-jr1xeP_': ['45 600', 'En andra chans', 'Samma fråga om krascher återkommer. Den här gången går berättelsen snabbare vidare till vad spelaren kan prova.']
+};
+const sourceLink = id => `https://www.instagram.com/skiriders.game/reel/${id}/`;
+const generic = (source,i) => ({
+  id:'idea-'+i, source, title:formats[source][1], map:'Shredbound', seconds:25,
+  target:i===3 ? tt : ig, caption:'', beats:[], why:'Berätta med egen röst över spelet. Öppna på tricket och visa resultatet innan du bjuder in till speltestet.'
+});
+
+export function validPlan(p) {
+  return p && typeof p.id==='string' && /^[a-z0-9-]{1,72}$/.test(p.id) &&
+    has(accounts,p.target) && typeof p.title==='string' && p.title.trim().length>0 &&
+    typeof p.caption==='string' && Array.isArray(p.beats) &&
+    p.beats.every(row => Array.isArray(row) && row.length===3 && row.every(x=>typeof x==='string'));
+}
+
+export function postText(target,title,copy) {
+  if (!has(accounts,target)) throw Error('Välj ett Shredbound-konto.');
+  if (target===yt && (!title.trim() || title.trim().length>100 || /[\r\n<>]/.test(title) || /[<>]/.test(copy)))
+    throw Error('Ange en titel på högst 100 tecken. Undvik < och > på YouTube.');
+  const text = (target===yt ? title.trim()+'\n' : '') + copy.trim();
+  if (text.length>2200) throw Error('Förkorta texten till 2 200 tecken inklusive titel.');
+  return text;
+}
+
+export function stageLabel(d) {
+  if (d.live) return 'Publicerad';
+  if (d.prepared) return 'Förberedd';
+  if (d.job) return 'I Chrome';
+  if (d.filename) return 'Video klar';
+  return d.checks?.some(Boolean) ? 'Spelar in' : 'Att spela in';
+}
+
+async function bridge(path,options={}) {
+  const {headers,...rest}=options;
+  const res=await fetch(local+path,{
+    credentials:'omit',cache:'no-store',redirect:'error',...rest,
+    headers:{'X-Shredbound-Posts':'1',...headers}
+  });
+  const data=await res.json();
+  if (!res.ok) throw Error(data.error || 'Kunde inte öppna redigeraren.');
+  return data;
+}
+
+// Store blobs separately so that keystrokes never rewrite a 4K video.
+let db;
+async function recording(id, file) {
+  if (!db) db=await new Promise((resolve,reject)=>{
+    const req=indexedDB.open(key,1);
+    req.onupgradeneeded=()=>req.result.createObjectStore('videos');
+    req.onerror=()=>reject(req.error);
+    req.onsuccess=()=>resolve(req.result);
+  });
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction('videos',file===undefined?'readonly':'readwrite');
+    const store=tx.objectStore('videos');
+    const req=file===undefined?store.get(id):file===null?store.delete(id):store.put(file,id);
+    tx.oncomplete=()=>resolve(req.result);
+    tx.onabort=()=>reject(tx.error);
+  });
+}
+
+export function recommendation(p) {
+  return accounts[p.target].slice(0,2).join(' · ');
+}
+
+const Base = globalThis.HTMLElement ?? class {};
+class Posts extends Base {
+  connectedCallback() {
+    this.plans=[];
+    this.drafts={};
+    this.index=0;
+    this.innerHTML='<div class="loading">Hämtar inspelningslistan…</div>';
+    this.start();
+  }
+  disconnectedCallback() {
+    this.release();
+    clearTimeout(this.timer);
+  }
+  release() {
+    if (this.url) URL.revokeObjectURL(this.url);
+    this.url=null;
+    this.file=null;
+    this.loaded=false;
+    this.selection=(this.selection||0)+1;
+  }
+  async start() {
+    let saved={};
+    try { saved=JSON.parse(localStorage.getItem(key))||{}; } catch {}
+    this.drafts=saved.drafts||{};
+    for(const d of Object.values(this.drafts))delete d.busy;
+    this.plans=(saved.plans||[]).filter(validPlan);
+    try {
+      const plans=await bridge('/plans',{signal:AbortSignal.timeout(5000)});
+      this.connected=true;
+      if(plans.length) this.merge(plans);
+    } catch { this.connected=false; }
+    if(!this.isConnected)return;
+    if(!this.plans.length)this.plans=Object.keys(formats).map(generic);
+    this.index=Math.max(0,this.plans.findIndex(p=>p.id===saved.selected));
+    this.innerHTML=`
+      <div class="post-head">
+        <div><h1>Posts</h1><span class="post-sub">Shredbound · Gameplay med berättarröst</span></div>
+        <div class="actions">
+          <button class="text-button" data-act="import">Läs in manus</button>
+          <input type="file" hidden accept=".json" data-import>
+          <button class="button secondary" data-act="new">＋ Nytt inlägg</button>
+        </div>
+      </div>
+      <div class="post-notice" role="status"></div>
+      <div class="post-storage" role="alert"></div>
+      <div class="post-grid">
+        <aside><section class="panel">
+          <div class="panel-header"><h2>Inspelningslista</h2><span data-count></span></div>
+          <div data-list></div>
+        </section>
+        <details class="post-research panel">
+          <summary>Varför de här formaten?</summary>
+          <p>Den 26 december 2026 visade <a href="https://www.instagram.com/skiriders.game/reels/" target="_blank" rel="noopener noreferrer">@skiriders.game ↗</a> 52 Reels med 5 523 visningar i median. Fyra exempel med tal låg långt över medianen. Visningarna är avrundade och gäller originalen.</p>
+          ${Object.entries(formats).map(([id,[views,title,note]])=>`<p><a href="${sourceLink(id)}" target="_blank" rel="noopener noreferrer">${title} · ${views} ↗</a><br>${note}</p>`).join('')}
+        </details>
+        <div class="post-tip">Filma stående 9:16 i 4K/60. Använd varje åk en gång, högst 48 timmar gammalt. Lägg en kort textrad åt gången på klipp eller slag. Anpassa rösten efter vad du faktiskt landar.</div>
+        </aside>
+        <section data-selected></section>
+      </div>`;
+    this.onclick=e=>this.clickAction(e).catch(err=>this.warn(err.message));
+    this.oninput=e=>this.edit(e.target);
+    this.onchange=e=>this.change(e.target).catch(err=>this.warn(err.message));
+    this.ondragover=e=>{if(e.target.closest('[data-drop]'))e.preventDefault();};
+    this.ondrop=e=>{
+      if(!e.target.closest('[data-drop]'))return;
+      e.preventDefault();
+      this.attach(e.dataTransfer.files[0]).catch(err=>this.warn(err.message));
+    };
+    if(!this.connected)this.offline();
+    this.show();
+    this.poll();
+  }
+  find(selector) { return this.querySelector(selector); }
+  get plan(){ return this.plans[this.index]; }
+  draft(p=this.plan) {
+    if(!has(this.drafts,p.id)) this.drafts[p.id]={target:p.target,copy:p.caption,title:p.title,checks:[]};
+    return this.drafts[p.id];
+  }
+  merge(plans) {
+    if(!Array.isArray(plans)||!plans.length||!plans.every(validPlan)) throw Error('Välj filen Recording plans.json.');
+    const extra=this.plans.filter(p=>!plans.some(x=>x.id===p.id)&&(!p.id.startsWith('idea-')||has(this.drafts,p.id)&&this.drafts[p.id].filename));
+    this.plans=[...new Map([...plans,...extra].map(p=>[p.id,p])).values()];
+  }
+  save() {
+    try {
+      localStorage.setItem(key,JSON.stringify({plans:this.plans,drafts:this.drafts,selected:this.plan.id}));
+    } catch { this.find('.post-storage').textContent='Webbläsaren kunde inte spara utkastet. Behåll din originalfil.'; }
+  }
+  offline() {
+    this.find('.post-notice').innerHTML=`Manus och automatisk förberedelse finns på din Mac. Tillåt lokalt nätverk i webbläsaren om den frågar. <a class="button secondary" href="${local}/" target="_blank" rel="noopener noreferrer">Öppna Posts på din Mac ↗</a> Du kan också läsa in Recording plans.json och ladda upp manuellt.`;
+  }
+  warn(message) {
+    const el=this.find('[data-status]');
+    if(el)el.textContent=message;
+  }
+  list() {
+    this.find('[data-count]').textContent=`${this.plans.filter(p=>this.draft(p).live).length} / ${this.plans.length} ute`;
+    this.find('[data-list]').innerHTML=this.plans.map((p,i)=>{
+      const d=this.draft(p);
+      return `<button class="post-item" data-pick="${i}" aria-pressed="${i===this.index}">
+        <span>${number(i+1)}</span><span><strong>${escape(p.title)}</strong>
+        <small>${accounts[d.target][1]} · ${stageLabel(d)}</small></span></button>`;
+    }).join('');
+  }
+  show() {
+    this.release();
+    this.list();
+    const p=this.plan,d=this.draft(), ref=has(formats,p.source)?formats[p.source]:null;
+    const [platform,handle,editor]=accounts[d.target];
+    const youtube=d.target===yt;
+    this.find('[data-selected]').innerHTML=`
+      <article class="panel post-script">
+        <div class="post-block">
+          <div class="post-kicker">${escape(p.map)} ${p.seconds?' · '+Number(p.seconds)+' s':''}</div>
+          <h3>${escape(p.title)}</h3>
+          ${ref?`<a href="${sourceLink(p.source)}" target="_blank" rel="noopener noreferrer">Original · ${ref[0]} visningar ↗</a>`:''}
+        </div>
+        ${p.beats.length?`<div class="panel-header"><h2>Manus & bild</h2><button class="text-button" data-act="script">Kopiera manus</button></div>
+          ${p.beats.map(([time,line,shot],i)=>`<label class="post-beat">
+          <input type="checkbox" data-shot="${i}" ${d.checks[i]?'checked':''} aria-label="Åk ${i+1} inspelat">
+          <span>${escape(time)} s</span><span><b lang="en">${escape(line)}</b><small>${escape(shot)}</small></span>
+          </label>`).join('')}`:`<div class="post-block">${escape(ref?.[2]||'Lägg till din färdiga Shredbound-video nedan.')}</div>`}
+      </article>
+      <article class="panel post-publish">
+        <div class="panel-header"><h2>Video & konto</h2><span data-state></span></div>
+        <div class="post-block">
+          <p class="post-recommend">Förslag · ${recommendation(p)}</p><p>${escape(p.why)}</p>
+          <div class="post-fields">
+            <div data-drop>
+              <video controls playsinline preload="metadata" hidden aria-label="Förhandsvisning"></video>
+              <button class="post-file" data-act="file">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M4 15v5h16v-5"/></svg>
+                <b>Välj färdig video</b><small>MP4 / MOV · max 1 GiB</small>
+              </button>
+              <input type="file" hidden data-video accept="video/mp4,video/quicktime,.mov,.mp4">
+              <small data-info></small>
+              <button class="text-button" data-act="remove" hidden>Ta bort video</button>
+            </div>
+            <div class="post-copy">
+              <label>Konto<select data-field="target">${Object.entries(accounts).map(([id,[name,tag]])=>`<option value="${id}" ${d.target===id?'selected':''}>${name} · ${tag}</option>`).join('')}</select></label>
+              ${youtube?`<label>Titel<input data-field="title" maxlength="100" value="${escape(d.title)}"></label>`:''}
+              <label>${youtube?'Beskrivning':'Inläggstext'}<textarea data-field="copy" rows="4" maxlength="2200">${escape(d.copy)}</textarea></label>
+              <div class="post-tools"><button class="text-button" data-act="copy">Kopiera text</button>
+                <button class="button" data-act="post" disabled>Post ↗</button></div>
+            </div>
+          </div>
+          <div data-status role="status" aria-live="polite"></div>
+          <p class="post-tip">${this.connected?'Post öppnar '+platform+' i Chrome. Logga in som '+handle+'. När kontot är bekräftat fylls video och text i. Granska och publicera själv.':'Post öppnar '+platform+' för manuell uppladdning. Kontrollera '+handle+' innan du väljer filen.'}${youtube?' Studio kan spara ett privat utkast.':''}</p>
+          <div class="post-tools"><details><summary>Öppna manuellt</summary>
+            <p>Kontrollera ${handle} innan du bifogar filen.</p>
+            <div class="actions"><a data-download hidden>Ladda ner video</a><button class="text-button" data-act="copy">Kopiera text</button>
+              <a href="${editor}" target="_blank" rel="noopener noreferrer">${platform} ↗</a></div>
+          </details><button class="text-button" data-act="mark" hidden></button></div>
+        </div>
+      </article>`;
+    this.save();
+    this.refresh();
+    const item=this.find('[data-pick][aria-pressed=true]');
+    if(item&&matchMedia('(max-width: 760px)').matches)this.find('[data-list]').scrollLeft=item.offsetLeft-this.find('[data-list]').offsetLeft;
+    const token=this.selection;
+    if(d.filename)recording(p.id).then(file=>{
+      if(this.selection!==token)return;
+      if(!file||file.name!==d.filename||file.size!==d.bytes||file.lastModified!==d.modified)throw Error();
+      this.preview(file);
+    }).catch(()=>{if(this.selection===token)this.warn('Välj originalfilen igen. Webbläsaren hittar inte den sparade videon.');});
+  }
+  preview(file) {
+    this.file=file;
+    const video=this.find('video'), download=this.find('[data-download]');
+    video.hidden=download.hidden=this.find('[data-act=remove]').hidden=false;
+    const token=this.selection;
+    const info=this.find('[data-info]');
+    info.textContent=file.name;
+    video.onloadedmetadata=()=>{
+      if(this.selection!==token)return;
+      this.loaded=!!(video.videoWidth && video.videoHeight && Number.isFinite(video.duration)&&video.duration>0);
+      info.textContent=`${file.name} · ${video.videoWidth} × ${video.videoHeight} · ${video.duration.toFixed(1)} s`;
+      this.refresh();
+    };
+    video.onerror=()=>{
+      if(this.selection!==token)return;
+      this.loaded=false;
+      this.refresh();
+      this.warn('Videon kan inte visas här. Prova MP4 med H.264 eller välj manuell uppladdning.');
+    };
+    this.url=URL.createObjectURL(file);
+    video.src=download.href=this.url;
+    download.download=file.name;
+    this.find('[data-act=file] b').textContent='Byt video';
+    this.refresh();
+  }
+  async attach(file) {
+    const d=this.draft(), p=this.plan;
+    if(!file||d.live||d.job||d.busy||this.storing)return;
+    if(!/\.(mp4|mov)$/i.test(file.name)||file.size<12||file.size>1024**3)
+      throw Error('Välj en MP4- eller MOV-video på högst 1 GiB.');
+    if(await file.slice(4,8).text()!=='ftyp')throw Error('Filen ser inte ut som en MP4- eller MOV-video.');
+    if(p!==this.plan||d.job||d.busy||d.live||this.storing)return;
+    this.storing=true;
+    this.refresh();
+    this.warn('Sparar videon i webbläsaren…');
+    try {
+      await recording(p.id,file);
+      Object.assign(d,{filename:file.name,bytes:file.size,modified:file.lastModified,prepared:false,message:''});
+      this.save();
+      if(p===this.plan)this.show();
+    } catch {
+      this.find('.post-storage').textContent='Videon kunde inte sparas lokalt. Använd ett vanligt fönster och kontrollera ledigt utrymme.';
+    } finally { this.storing=false; this.refresh(); }
+  }
+  refresh() {
+    if(!this.isConnected||!this.plan)return;
+    const d=this.draft(), video=this.find('video');
+    const locked=!!(d.job||d.live||d.busy||this.storing);
+    this.querySelectorAll('[data-field],[data-act=file],[data-act=remove]').forEach(el=>el.disabled=locked);
+    const invalid=d.target===yt && this.loaded && (video.videoWidth>video.videoHeight || video.duration>180);
+    this.find('[data-act=post]').disabled=locked||!this.loaded||invalid;
+    const mark=this.find('[data-act=mark]');
+    mark.hidden=!d.filename;
+    mark.disabled=Boolean(this.storing||d.busy||(d.job&&!d.prepared&&!d.manual));
+    mark.textContent=d.live?'Ångra publiceringsmarkering':'Markera som publicerad';
+    this.find('[data-state]').textContent=stageLabel(d);
+    this.warn(invalid?'Shorts kräver stående eller kvadratisk video på högst tre minuter.':
+      d.live?'Markerad som publicerad av dig.':d.message || '');
+    this.list();
+  }
+  edit(field) {
+    const d=this.draft();
+    const name=field.dataset.field;
+    if(!['title','copy'].includes(name)||d.live||d.job||d.busy)return;
+    d[name]=field.value;
+    d.prepared=false;
+    d.message='';
+    this.save();
+    this.refresh();
+  }
+  async change(field) {
+    const d=this.draft();
+    if(field.matches('[data-video]')) {
+      const file=field.files[0];field.value='';
+      await this.attach(file);
+    } else if(field.matches('[data-import]')) {
+      const file=field.files[0];field.value='';
+      if(!file)return;
+      if(file.size>1000000)throw Error('Välj en mindre manusfil.');
+      try {
+        this.merge(JSON.parse(await file.text()));
+        this.index=0;
+        this.show();
+      }catch { this.find('.post-storage').textContent='Kunde inte läsa filen. Välj Recording plans.json.'; }
+    } else if(field.matches('[data-shot]')) {
+      d.checks[Number(field.dataset.shot)]=field.checked;
+      this.save();this.refresh();
+    } else if(field.dataset.field==='target'&&has(accounts,field.value)&&!d.live&&!d.job&&!d.busy) {
+      d.target=field.value;
+      d.prepared=false;
+      d.message='';
+      this.show();
+    }
+  }
+  async clickAction(event) {
+    const el=event.target.closest('button');
+    if(!el||el.disabled)return;
+    const d=this.draft(),p=this.plan;
+    if(el.hasAttribute('data-pick')) {
+      this.index=Number(el.dataset.pick);
+      this.show();
+      if(matchMedia('(max-width: 760px)').matches)this.find('[data-selected]').scrollIntoView({block:'start'});
+      return;
+    }
+    switch(el.dataset.act) {
+      case 'import': this.find('[data-import]').click(); break;
+      case 'new': {
+        const title=prompt('Vad ska videon heta?')?.trim();
+        if(!title)return;
+        const target=/klippare|clipper|recruit/i.test(title)?'tiktok:shredbound.clips':
+          /shorts|tutorial|guide/i.test(title)?yt:/pov|challenge|förstaperson/i.test(title)?tt:ig;
+        const why=target===ig?'Prova berättelsen på spelets Instagram.':target===tt?'Visa utmaningen i första sekunden.':
+          target===yt?'Använd en titel som berättar vad du testar.':'Avsluta med INFO: LINK IN BIO för klippare.';
+        this.index=this.plans.push({id:crypto.randomUUID(),title:title.slice(0,100),map:'Shredbound',target,why,caption:'',beats:[]})-1;
+        this.show();break;
+      }
+      case 'file': this.find('[data-video]').click();break;
+      case 'remove':
+        if(!confirm('Ta bort videokopian från det här utkastet? Originalfilen finns kvar.'))return;
+        await recording(p.id,null);
+        Object.assign(d,{filename:'',prepared:false,message:''});this.save();this.show();break;
+      case 'script':
+      case 'copy': {
+        const text=el.dataset.act==='script'?p.beats.map(b=>b[1]).join('\n'):postText(d.target,d.title,d.copy);
+        try {await navigator.clipboard.writeText(text);el.textContent='Kopierat ✓';}
+        catch {if(el.dataset.act==='copy')this.find('textarea').select();this.warn('Markera och kopiera texten manuellt.');}
+        break;
+      }
+      case 'mark':
+        if(!d.live && !confirm(`Har du publicerat videon på ${accounts[d.target][1]}? Det här ändrar bara din lista.`))return;
+        d.live=!d.live;this.save();this.refresh();break;
+      case 'post': await this.prepare(d);break;
+    }
+  }
+  async prepare(d) {
+    if(!this.file||!this.loaded||d.live||d.busy||d.job||this.storing)return;
+    const caption=postText(d.target,d.title,d.copy);
+    const [platform,handle,editor]=accounts[d.target];
+    if(!this.connected) {
+      this.find('.post-publish details').open=true;
+      this.warn(`Kontrollera ${handle} i ${platform}. Bifoga videon och klistra in texten manuellt.`);
+      window.open(editor,'_blank','noopener,noreferrer');
+      return;
+    }
+    d.busy=true;
+    d.prepared=d.manual=false;
+    d.message='Förbereder i Chrome…';
+    this.refresh();
+    try {
+      const {id}=await bridge('/prepare',{method:'POST',body:this.file,headers:{
+        'Content-Type':/\.mov$/i.test(this.file.name)?'video/quicktime':'video/mp4',
+        'X-Target':d.target,'X-Caption':encodeURIComponent(caption)
+      }});
+      if(!/^[0-9a-f]{32}$/.test(id))throw Error('Kunde inte läsa status.');
+      d.job=id;
+      d.message=`Logga in som ${handle} i Chrome. Du publicerar själv.`;
+    } catch(err) {
+      d.message=err instanceof TypeError?'Ingen kontakt med Mac-hjälpen. Kontrollera Chrome och fortsätt manuellt.':err.message;
+      if(this.draft()===d)this.find('.post-publish details').open=true;
+    } finally {
+      delete d.busy;
+      this.save();this.refresh();this.poll();
+    }
+  }
+  async poll() {
+    if(!this.isConnected||this.polling)return;
+    clearTimeout(this.timer);
+    this.polling=true;
+    const pending=Object.values(this.drafts).filter(d=>d.job);
+    await Promise.all(pending.map(async d=>{
+      try {
+        if(!/^[0-9a-f]{32}$/.test(d.job))throw Error();
+        const status=await bridge('/status/'+d.job,{signal:AbortSignal.timeout(4500)});
+        if(status.stage==='review')d.prepared=true;
+        d.manual=status.stage==='manual';
+        d.message=status.message;
+        if(!status.active)delete d.job;
+      } catch {
+        d.message='Status saknas. Kontrollera Chrome innan du försöker igen.';
+        delete d.job;
+      }
+    }));
+    this.polling=false;
+    if(!this.isConnected)return;
+    if(pending.length){
+      this.save();this.refresh();
+      if(this.draft().manual)this.find('.post-publish details').open=true;
+    }
+    if(Object.values(this.drafts).some(d=>d.job))this.timer=setTimeout(()=>this.poll(),1500);
+  }
+}
+if(globalThis.customElements) customElements.define('sb-posts',Posts);

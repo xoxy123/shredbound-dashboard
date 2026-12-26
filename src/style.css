@@ -144,3 +144,89 @@ td .actions.mobile-only{display:flex;margin-top:8px}
   .identity { width:100%; flex-wrap:wrap }
   #switch-dashboard { min-height:44px; margin-left:auto }
 }
+
+/* Posts follows the dashboard palette. Keep dialogue above capture notes. */
+sb-posts { display:block; --post-dim:#c1ac8d; overflow-wrap:anywhere }
+sb-posts [hidden] { display:none!important }
+sb-posts [disabled] { cursor:not-allowed }
+sb-posts a, sb-posts .text-button { color:var(--accent); font:500 .76rem var(--mono) }
+sb-posts a:hover, sb-posts .text-button:hover { text-decoration:underline }
+.post-head, .post-tools { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px }
+.post-head { margin-bottom:22px }
+.post-head h1 { font-size:1.45rem }
+.post-sub { margin-top:6px; display:block; color:var(--post-dim); font-size:.95rem }
+.post-head .actions { gap:18px }
+.post-grid { display:grid; grid-template-columns:minmax(265px,31%) minmax(0,1fr); gap:22px; align-items:start }
+.post-grid aside,.post-grid [data-selected] { min-width:0 }
+.post-grid [data-selected] { scroll-margin-top:175px }
+.post-grid .panel { margin:0 0 14px; overflow:hidden }
+.post-grid .panel-header { display:flex; align-items:center; justify-content:space-between; gap:10px }
+.post-grid .panel-header span, .post-kicker { color:var(--post-dim); font:500 .68rem/1.55 var(--mono); letter-spacing:.04em }
+.post-grid [data-state], .post-kicker { color:var(--accent) }
+.post-item {
+  width:100%; display:grid; text-align:left; align-items:baseline; gap:12px; grid-template-columns:auto 1fr;
+  border:0; border-top:1px solid var(--line); border-left:3px solid transparent; border-radius:0;
+  padding:15px 14px; background:transparent; color:var(--text)
+}
+.post-item>span:first-child { font:500 .72rem var(--mono); color:var(--muted) }
+.post-item strong { font:600 1rem/1.25 var(--sans) }
+.post-item small { display:block; margin-top:5px; font:400 .68rem/1.55 var(--mono); color:var(--post-dim) }
+.post-item:hover { background:#ffffff05 }
+.post-item[aria-pressed=true] { border-left-color:var(--accent); background:#d9b45f13 }
+.post-item[aria-pressed=true] strong,.post-item[aria-pressed=true]>span:first-child { color:#f5d99b }
+.post-item:focus-visible { outline-offset:-3px }
+.post-research { padding:14px 16px }
+.post-research p { margin-top:12px; font-size:.91rem }
+.post-grid details summary { cursor:pointer; font:500 .76rem/1.5 var(--mono); color:var(--accent) }
+.post-block { padding:18px 20px }
+.post-block h3 { margin:7px 0 5px; font:600 clamp(1.5rem,3vw,2rem)/1.17 var(--sans) }
+.post-script .panel-header { padding:10px 20px; border-top:1px solid var(--line) }
+.post-beat {
+  display:grid; align-items:baseline; grid-template-columns:17px 58px minmax(0,1fr); gap:10px;
+  padding:15px 20px; border-top:1px solid #2a2116; cursor:pointer
+}
+.post-beat:hover { background:#d9b45f09 }
+.post-beat input { height:16px; width:16px; margin:0; align-self:start; margin-top:4px; accent-color:var(--accent); cursor:pointer }
+.post-beat>span:first-of-type { color:var(--accent); font:500 .73rem var(--mono) }
+.post-beat b { font:600 1.09rem/1.33 var(--sans) }
+.post-beat small, .post-tip, .post-publish p { display:block; margin-top:5px; color:var(--post-dim); font-size:.89rem; line-height:1.42 }
+.post-beat:has(:checked) { background:#92c49a09 }
+.post-grid aside .post-tip { padding:1px 10px }
+.post-publish p.post-recommend { color:var(--text); font-weight:600; font-size:1rem; margin:0 }
+.post-fields { display:grid; grid-template-columns:32% minmax(0,1fr); gap:22px; margin:18px 0 }
+.post-fields [data-drop] { display:flex; flex-direction:column; gap:6px; align-items:stretch }
+.post-fields video { display:block; width:100%; aspect-ratio:9/16; max-height:360px; background:#090705; border-radius:5px; object-fit:contain }
+.post-file { flex:1; display:grid; justify-items:center; align-content:center; gap:7px; background:#100c08; color:var(--text); border:1px dashed #6c5332; padding:15px 8px; min-height:136px }
+.post-file:hover { border-color:var(--accent) }
+.post-file svg { width:24px; height:24px; color:var(--accent) }
+.post-file small, .post-fields [data-info] { font:400 .67rem/1.4 var(--mono); color:var(--post-dim) }
+.post-fields video:not([hidden])+.post-file { flex:0; min-height:34px; padding:6px }
+.post-fields video:not([hidden])+.post-file :is(svg,small) { display:none }
+.post-copy { display:flex; flex-direction:column; gap:11px }
+.post-copy label { color:var(--post-dim); font:500 .72rem/1.6 var(--mono) }
+.post-copy :is(input,select,textarea) { display:block; margin-top:4px; color:var(--text); font:400 .96rem/1.4 var(--sans); padding:8px 10px }
+.post-copy textarea { min-height:128px }
+.post-tools [data-act=post] { min-width:122px; min-height:40px }
+.post-publish .post-tip { padding-bottom:14px; border-bottom:1px solid var(--line); margin-bottom:12px }
+.post-notice:not(:empty), .post-storage:not(:empty), .post-publish [data-status]:not(:empty) { padding:12px 14px; background:var(--surface); margin-bottom:14px; border-left:2px solid var(--accent) }
+.post-publish details[open] p { margin:9px 0 }
+@media(max-width:760px) {
+  .post-grid { grid-template-columns:minmax(0,1fr); gap:15px }
+  .post-grid [data-list] { display:flex; overflow-x:auto; scroll-snap-type:x mandatory }
+  .post-item { flex:0 0 82%; scroll-snap-align:start; padding:13px 9px; gap:8px }
+  .post-grid aside .post-tip { display:none }
+  .post-grid .panel { margin-bottom:10px }
+  .post-grid aside .panel:last-of-type { margin-bottom:0 }
+  .post-research { padding:10px 13px }
+  .post-block { padding:15px }
+  .post-beat { padding:14px; gap:7px; grid-template-columns:17px minmax(0,1fr) }
+  .post-beat input { grid-row:1/3; margin:0 }
+  .post-beat span:last-child { grid-column:2 }
+  .post-script .panel-header { padding:10px 14px }
+  .post-head { margin-bottom:14px }
+  .post-fields { grid-template-columns:1fr; gap:14px }
+  .post-copy :is(select,input,textarea) { font-size:16px }
+  .post-fields video { width:auto; max-width:100%; align-self:center }
+}
+
+.post-notice a.button { display:flex; width:fit-content; max-width:100%; white-space:normal; margin:10px 0 }

@@ -71,3 +71,15 @@ No original Studywarts records, passwords, project videos, or protected game ass
 The dashboard and saved feedback/metrics are public. All visitors can add/edit records. Do not put credentials, private customer details, or other confidential data in it. Order reports should contain aggregate counts and totals only.
 
 For Worker deployments, package with the Sites workflow or `node scripts/package-sites.mjs`. The archive must retain `dist/.openai/hosting.json` and `dist/.openai/drizzle/`; placing migrations at root `.openai/drizzle/` skips production schema creation. GitHub Pages deploys only `dist/pages/`.
+
+## Posts
+
+The public dashboard has a Posts tab at [#posts](https://xoxy123.github.io/shredbound-dashboard/#posts). Videos live in IndexedDB. Shot checks, copy, selected accounts and status are stored per browser and origin. Keep the original files. The feedback API, export and public repository receive no draft files or personal scripts.
+
+For automatic editor preparation on a Mac with Google Chrome and Python 3.11+ with Playwright installed, run `python3 helper/install_mac.py`. This registers the user LaunchAgent `local.shredbound.posts`. It serves only on 127.0.0.1:47328. Update with the same command after closing the dedicated editor windows. Stop with `launchctl bootout gui/$(id -u)/local.shredbound.posts`. Remove the matching plist in ~/Library/LaunchAgents to disable future starts. Local Chrome profiles are separate per destination and may stay signed in. Sign out in those windows to end those sessions.
+
+Use [Posts on this Mac](http://127.0.0.1:47328/) if the web app blocks local network access. Use a regular window. Each origin keeps its own queue and files. The helper accepts the local origin and the dashboard's GitHub Pages origin. Use only trusted pages on that origin. Put recording plans in `~/Library/Application Support/Shredbound Posts/plans.json`, or import the JSON from Posts. Each plan has a stable lowercase slug id, title, map, seconds, target, why, caption and beats. Each beat contains three strings for timing, voice and shot. See `src/posts.js` for the exact target allowlist.
+
+**Post** opens a dedicated Chrome window. Complete login there. If Instagram offers a Create submenu, choose Inlägg. The helper checks the visible profile again before attaching your video. It can stop if the editor or its account cannot be verified. Manual mode provides file download, copy and a link to the platform. An upload can create a private draft on the platform. Review and publish there yourself. Only **Markera som publicerad** confirms publication in the dashboard.
+
+Run `python3 -B -m unittest discover -s helper` with Chrome, Playwright and ffmpeg available. Browser tests use temporary profiles, generated fixtures and simulated editors. They never require account credentials.

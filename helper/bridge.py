@@ -1,0 +1,252 @@
+"""Private, loopback-only bridge from Posts to an account-specific Chrome editor."""
+
+import json
+import os
+import re
+import secrets
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import unquote
+
+if __package__:
+    from .composer import prepare, valid_target
+else:
+    from composer import prepare, valid_target
+
+ROOT = Path.home() / "Library/Application Support/Shredbound Posts"
+PAGES = "https://xoxy123.github.io"
+MAX_VIDEO = 1024**3
+ASSETS = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/posts.js": ("posts.js", "text/javascript; charset=utf-8"),
+    "/style.css": ("style.css", "text/css; charset=utf-8"),
+    "/favicon.svg": ("favicon.svg", "image/svg+xml"),
+}
+ALLOWED_HEADERS = {"content-type", "x-shredbound-posts", "x-target", "x-caption"}
+
+
+class Bridge(ThreadingHTTPServer):
+    def __init__(self, root=ROOT, port=47328):
+        super().__init__(("127.0.0.1", port), Handler)
+        self.host = f"127.0.0.1:{self.server_port}"
+        self.local = f"http://{self.host}"
+        self.root = root
+        self.uploads = root / "staging"
+        self.uploads.mkdir(mode=0o700, parents=True, exist_ok=True)
+        # The port is already exclusively bound. Recover only our own interrupted copies.
+        for path in self.uploads.iterdir():
+            if re.fullmatch(r"draft-[0-9a-f]{32}\.(mp4|mov)", path.name) and path.is_file():
+                path.unlink()
+        self.lock = threading.Lock()
+        self.busy = set()
+        self.jobs = {}
+
+    def status(self, key):
+        with self.lock:
+            self.expire()
+            return self.jobs.get(key, (None, None))[1]
+
+    def expire(self):
+        now = time.monotonic()
+        for key, (expiry, _) in list(self.jobs.items()):
+            if expiry < now:
+                del self.jobs[key]
+
+    def update(self, key, stage, message, active=True):
+        with self.lock:
+            self.expire()
+            expiry = float("inf") if active else time.monotonic() + 900
+            self.jobs[key] = expiry, {"stage": stage, "message": message, "active": active}
+
+    def release(self, target, path):
+        with self.lock:
+            self.busy.discard(target)
+        path.unlink(missing_ok=True)
+
+    def run_editor(self, key, target, path, caption):
+        def report(stage, message):
+            self.update(key, stage, message)
+
+        try:
+            prepare(target, path, caption, self.root / "profiles", report)
+        except Exception:
+            report("error", "Kunde inte öppna redigeraren. Försök igen.")
+        finally:
+            previous = self.status(key)
+            self.release(target, path)
+            if previous["stage"] == "error":
+                self.update(key, "error", previous["message"], False)
+            else:
+                self.update(key, "closed", "Chrome har stängts. Kontrollera själv om inlägget publicerats.", False)
+
+
+class Handler(BaseHTTPRequestHandler):
+    timeout = 45
+
+    def log_message(self, *args):
+        # Request paths contain private job IDs.
+        pass
+
+    def reply(self, code, data=None, mime="application/json; charset=utf-8"):
+        if isinstance(data, str):
+            data = {"error": data}
+        body = b"" if data is None else data if isinstance(data, bytes) else json.dumps(
+            data, allow_nan=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; frame-ancestors 'none'; object-src 'none'; "
+                         "base-uri 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+                         "font-src 'self' https://fonts.gstatic.com; media-src 'self' blob:; img-src 'self' blob:")
+        self.send_header("Vary", "Origin")
+        if self.headers.get_all("Origin") == [PAGES] and self.headers.get_all("Host") == [self.server.host]:
+            self.send_header("Access-Control-Allow-Origin", PAGES)
+            if code == 204:
+                self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+                self.send_header("Access-Control-Allow-Headers", ", ".join(sorted(ALLOWED_HEADERS)))
+                self.send_header("Access-Control-Allow-Private-Network", "true")
+        self.end_headers()
+        if body:
+            self.wfile.write(body)
+        # A TCP reset from closing with unread data hides 409 and other errors
+        # for large videos. Drain only validated, bounded-size requests.
+        if code >= 400 and getattr(self, "remaining", 0):
+            self.connection.settimeout(2)
+            try:
+                while self.remaining:
+                    chunk = self.rfile.read(min(1024 * 1024, self.remaining))
+                    if not chunk:
+                        break
+                    self.remaining -= len(chunk)
+            except OSError:
+                pass
+
+    def allowed(self):
+        if self.headers.get_all("Host") != [self.server.host]:
+            return False
+        origin = self.headers.get_all("Origin")
+        if origin is None and self.command == "GET":
+            # Browsers normally omit Origin on a same-origin GET.
+            return (self.headers.get("Sec-Fetch-Site") == "same-origin" or
+                    self.headers.get("Referer", "").startswith(self.server.local + "/"))
+        return origin in ([PAGES], [self.server.local])
+
+    def api(self):
+        return (self.allowed() and self.headers.get_all("X-Shredbound-Posts") == ["1"]
+                and "Authorization" not in self.headers and "Cookie" not in self.headers)
+
+    def do_OPTIONS(self):
+        method = "POST" if self.path == "/prepare" else "GET"
+        headers = {h.strip().lower() for h in self.headers.get("Access-Control-Request-Headers", "").split(",")}
+        if (not self.allowed() or self.headers.get("Access-Control-Request-Method") != method or
+                not re.fullmatch(r"/(plans|prepare|status/[0-9a-f]{32})", self.path) or
+                not headers <= ALLOWED_HEADERS or "x-shredbound-posts" not in headers):
+            return self.reply(403, "Åtkomst nekad.")
+        self.reply(204)
+
+    def do_GET(self):
+        if self.path in ASSETS:
+            if self.headers.get_all("Host") != [self.server.host]:
+                return self.reply(403, "Åtkomst nekad.")
+            name, mime = ASSETS[self.path]
+            try:
+                asset = (self.server.root / "site" / name).read_bytes()
+            except OSError:
+                return self.reply(404, "Filen saknas.")
+            return self.reply(200, asset, mime)
+        if not self.api():
+            return self.reply(403, "Åtkomst nekad.")
+        if self.path == "/plans":
+            try:
+                plans = json.loads((self.server.root / "plans.json").read_text(encoding="utf-8"))
+                if not isinstance(plans, list):
+                    raise ValueError()
+                return self.reply(200, plans)
+            except FileNotFoundError:
+                return self.reply(200, [])
+            except (OSError, ValueError):
+                return self.reply(500, "Kunde inte läsa inspelningslistan.")
+        if re.fullmatch("/status/[0-9a-f]{32}", self.path):
+            status = self.server.status(self.path.split("/")[-1])
+            if status:
+                return self.reply(200, status)
+        self.reply(404, "Hittades inte.")
+
+    def do_POST(self):
+        if not self.api():
+            return self.reply(403, "Åtkomst nekad.")
+        if self.path != "/prepare":
+            return self.reply(404, "Hittades inte.")
+        if any(len(self.headers.get_all(k, [])) != 1 for k in (
+                "Content-Type", "Content-Length", "X-Target", "X-Caption")) or "Transfer-Encoding" in self.headers:
+            return self.reply(400, "Ofullständig begäran.")
+        size = self.headers["Content-Length"]
+        if not re.fullmatch(r"[0-9]{1,10}", size) or not 12 <= int(size) <= MAX_VIDEO:
+            return self.reply(413, "Välj en video på högst 1 GiB.")
+        self.remaining = int(size)
+        target = self.headers["X-Target"]
+        if not valid_target(target):
+            return self.reply(400, "Välj ett Shredbound-konto.")
+        raw = self.headers["X-Caption"]
+        try:
+            if not raw.isascii() or re.search(r"%(?![0-9a-fA-F]{2})", raw):
+                raise ValueError()
+            caption = unquote(raw, errors="strict")
+            if len(caption) > 2200 or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", caption):
+                raise ValueError()
+        except ValueError:
+            return self.reply(400, "Kontrollera inläggstexten. Högst 2 200 tecken.")
+        if target.startswith("youtube:"):
+            title = caption.split("\n", 1)[0].strip()
+            if not 1 <= len(title) <= 100 or any(c in caption for c in "<>"):
+                return self.reply(400, "Skriv en YouTube-titel på 1–100 tecken på första raden. Undvik < och >.")
+        mime = self.headers.get_content_type()
+        if mime not in {"video/mp4", "video/quicktime", "application/octet-stream"}:
+            return self.reply(415, "Välj en MP4- eller MOV-fil.")
+        with self.server.lock:
+            busy = target in self.server.busy
+            if not busy:
+                self.server.busy.add(target)
+        if busy:
+            return self.reply(409, "Kontot används redan. Stäng det öppna Chrome-fönstret för kontot först.")
+
+        key = secrets.token_hex(16)
+        ext = ".mov" if mime == "video/quicktime" else ".mp4"
+        path = self.server.uploads / ("draft-" + secrets.token_hex(16) + ext)
+        started = False
+        try:
+            prefix = self.rfile.read(12)
+            self.remaining -= len(prefix)
+            if len(prefix) != 12 or prefix[4:8] != b"ftyp":
+                return self.reply(415, "Välj en MP4- eller MOV-fil.")
+            with path.open("xb") as f:
+                f.write(prefix)
+                while self.remaining:
+                    chunk = self.rfile.read(min(1024 * 1024, self.remaining))
+                    if not chunk:
+                        return self.reply(400, "Överföringen avbröts.")
+                    self.remaining -= len(chunk)
+                    f.write(chunk)
+            self.server.update(key, "login", "Öppnar Chrome för inloggning.")
+            threading.Thread(target=self.server.run_editor, args=(key, target, path, caption), daemon=True).start()
+            started = True
+        except (OSError, RuntimeError):
+            return self.reply(503, "Kunde inte förbereda videon. Kontrollera ledigt utrymme och försök igen.")
+        finally:
+            if not started:
+                with self.server.lock:
+                    self.server.jobs.pop(key, None)
+                self.server.release(target, path)
+        self.reply(202, {"id": key})
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    with Bridge() as server:
+        server.serve_forever()

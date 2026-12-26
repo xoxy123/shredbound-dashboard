@@ -5,3 +5,6 @@ dist/
 !.env.example
 .sites-runtime/
 artifacts/
+
+__pycache__/
+*.py[cod]
