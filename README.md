@@ -88,6 +88,14 @@ Use [Posts on this Mac](http://127.0.0.1:47328/) if the web app blocks local net
 
 Run `python3 -B -m unittest discover -s helper` with Chrome, Playwright and ffmpeg available. Browser tests use temporary profiles, generated fixtures and simulated editors. They never require account credentials.
 
+## Language versions in Posts
+
+Choose **Röst** for speech and **Text** for the title, hook, subtitles, caption and hashtags. Spanish speech with French text has a shortcut. English, Spanish, French, German, Swedish and Italian can be mixed. Language selection changes the guide. Only a completed pair offers a video and cover. **Använd video** attaches the matching cut to a draft for review. Each pair keeps its own copy, file, account and publication status. All versions share the shoot checklist and original recordings.
+
+For local plans, add a `locales` object keyed by language code. Supply `title`, `hook`, `caption`, `srt` and one entry per beat in both `voice` and `subs`. Include English. For a completed cut, put its files in the private helper directory under `edits/<plan-id>/` and add a mapping like `"exports": {"es-fr":"/edits/<plan-id>/es-fr.mp4"}`. Use the same basename with `.cover.jpg` for the cover. Only the local helper serves these files. The download endpoint accepts an installed plan and a matching language pair on the same origin. Keep originals, exports and the populated plan manifest outside the web build.
+
+Use `python3 helper/render_cut.py --help` for offline rendering with FFmpeg, FFprobe, Pillow and the local TikTok Sans fonts. Pair a clean portrait gameplay master with a timed narration and a reviewed SRT. Use a vertical bar between white and lime hook lines. The renderer takes the cover from a clean frame. Choose a moment where the rider and skis are readable. Check speech timing and framing before staging.
+
 ## Recording originals on Mac
 
 Use the original recordings box on the matching plan in the local Posts helper. Drop raw gameplay and voice files there. Keep this tab open until each file has two verified copies. The browser keeps no persistent media for this control. The separate finished-video picker still creates a local browser draft.

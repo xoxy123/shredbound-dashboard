@@ -181,6 +181,22 @@ sb-posts a:hover, sb-posts .text-button:hover { text-decoration:underline }
 .post-block { padding:18px 20px }
 .post-block h3 { margin:7px 0 5px; font:600 clamp(1.5rem,3vw,2rem)/1.17 var(--sans) }
 .post-script .panel-header { padding:10px 20px; border-top:1px solid var(--line) }
+.post-languages { padding:0 clamp(14px,2.5vw,20px) 16px }
+.post-selects { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin-bottom:10px }
+.post-selects label { color:var(--post-dim); font:500 .75rem/1.6 var(--mono); text-transform:uppercase; letter-spacing:.07em }
+.post-selects select { display:block; margin-top:4px; color:var(--text); padding:8px; font:500 1rem/1.4 var(--sans) }
+.post-languages .button[aria-pressed=true] { color:var(--accent); border-color:var(--accent) }
+.post-artwork { display:flex; align-items:center; gap:10px; margin:14px 0 10px; background:#0b0d10; border-radius:4px; overflow:hidden }
+.post-artwork :is([data-cover],[data-cover-error]) { flex:none; width:clamp(76px,16vw,108px); height:auto; aspect-ratio:9/16; object-fit:contain }
+.post-artwork [data-cover-error] { display:grid; align-content:center; color:var(--post-dim); font-size:.8rem; padding-right:8px }
+.post-hook { flex:1; min-width:0; color:white; text-align:center; padding:22px 10px; font:900 clamp(1.4rem,4vw,2.1rem)/1.03 system-ui,sans-serif; letter-spacing:-.04em; text-transform:uppercase }
+.post-hook span { display:block }
+.post-hook span:last-child { color:#c2ff42; font-size:1.14em }
+.post-export { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; border-top:1px solid var(--line); margin-top:12px; padding-top:12px }
+.post-export .actions { gap:14px }
+.post-export [data-edit-status] { flex-basis:100%; color:var(--post-dim) }
+.post-export [data-edit-status]:empty { display:none }
+.post-subtitle { display:block; margin-top:4px; color:#f4d594; font:.96rem/1.4 var(--sans) }
 .post-beat {
   display:grid; align-items:baseline; grid-template-columns:17px 58px minmax(0,1fr); gap:10px;
   padding:15px 20px; border-top:1px solid #2a2116; cursor:pointer

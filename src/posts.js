@@ -25,11 +25,29 @@ const generic = (source,i) => ({
   target:i===3 ? tt : ig, caption:'', beats:[], why:'Berätta med egen röst över spelet. Öppna på tricket och visa resultatet innan du bjuder in till speltestet.'
 });
 
+const languages={en:'Engelska',es:'Spanska',fr:'Franska',de:'Tyska',sv:'Svenska',it:'Italienska'};
+const moviePath=(id,pair)=>`/edits/${id}/${pair}.mp4`;
+function validLocales(p) {
+  if(p.locales===undefined)return p.exports===undefined;
+  const available=code=>has(languages,code)&&has(p.locales,code);
+  const string=(x,max)=>typeof x==='string'&&x.trim().length>0&&x.length<=max&&!x.includes('\0');
+  const lines=x=>Array.isArray(x)&&x.length===p.beats.length&&x.every(line=>string(line,1000));
+  if(!p.locales||!available('en')||!p.beats.length)return false;
+  for(const [code,x] of Object.entries(p.locales)){
+    if(!available(code)||!x||!string(x.title,100)||/[\r\n<>]/.test(x.title)||!string(x.hook,180)||
+       !string(x.caption,2200)||!lines(x.voice)||!lines(x.subs)||!string(x.srt,60000)||
+       !/^\d{2,}:[0-5]\d:[0-5]\d[,.]\d{3}\s*-->\s*\d{2,}:[0-5]\d:[0-5]\d[,.]\d{3}/m.test(x.srt))return false;
+  }
+  return p.exports===undefined||!!p.exports&&typeof p.exports==='object'&&!Array.isArray(p.exports)&&
+    Object.entries(p.exports).every(([pair,path])=>/^[a-z]{2}-[a-z]{2}$/.test(pair)&&
+      pair.split('-').every(available)&&path===moviePath(p.id,pair));
+}
+
 export function validPlan(p) {
   return p && typeof p.id==='string' && /^[a-z0-9-]{1,72}$/.test(p.id) &&
     has(accounts,p.target) && typeof p.title==='string' && p.title.trim().length>0 &&
     typeof p.caption==='string' && Array.isArray(p.beats) &&
-    p.beats.every(row => Array.isArray(row) && row.length===3 && row.every(x=>typeof x==='string'));
+    p.beats.every(row => Array.isArray(row) && row.length===3 && row.every(x=>typeof x==='string'))&&validLocales(p);
 }
 
 export function postText(target,title,copy) {
@@ -58,6 +76,14 @@ async function bridge(path,options={}) {
   const data=await res.json();
   if (!res.ok) throw Error(data.error || 'Kunde inte öppna redigeraren.');
   return data;
+}
+
+function downloadFile(name,blob) {
+  const link=document.createElement('a');
+  link.download=name;
+  link.href=URL.createObjectURL(blob);
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),30000);
 }
 
 // Store blobs separately so that keystrokes never rewrite a 4K video.
@@ -98,6 +124,8 @@ class Posts extends Base {
     clearTimeout(this.timer);
   }
   release() {
+    this.loadingMovie?.abort();
+    this.loadingMovie=null;
     if (this.url) URL.revokeObjectURL(this.url);
     this.url=null;
     this.file=null;
@@ -108,6 +136,7 @@ class Posts extends Base {
     let saved={};
     try { saved=JSON.parse(localStorage.getItem(key))||{}; } catch {}
     this.drafts=saved.drafts||{};
+    this.choices=saved.choices||{};
     for(const d of Object.values(this.drafts))delete d.busy;
     this.plans=(saved.plans||[]).filter(validPlan);
     try {
@@ -118,9 +147,13 @@ class Posts extends Base {
     } catch { this.connected=false; }
     if(!this.isConnected)return;
     if(!this.plans.length)this.plans=Object.keys(formats).map(generic);
-    const requested=new URLSearchParams(location.search).get('plan');
+    const params=new URLSearchParams(location.search), requested=params.get('plan');
     const selected=this.plans.some(p=>p.id===requested)?requested:saved.selected;
     this.index=Math.max(0,this.plans.findIndex(p=>p.id===selected));
+    if(this.plan.id===requested&&this.plan.locales) {
+      const choice=this.variant();
+      this.choices[requested]={voice:params.get('voice')||choice.voice,text:params.get('text')||choice.text};
+    }
     this.innerHTML=`
       <div class="post-head">
         <div><h1>Posts</h1><span class="post-sub">Shredbound · Gameplay med berättarröst</span></div>
@@ -182,8 +215,11 @@ class Posts extends Base {
     const id=this.plan.id, folder=this.folders.get(id);
     if(!folder) {
       if(!this.helperPlans?.has(id))return;
-      if(location.origin!==local)box.innerHTML=`<a href="${local}/?plan=${id}" target="_blank" rel="noopener noreferrer">Arkivera original i Drive ↗</a>`;
-      else if(this.folderError)box.innerHTML='<button class="text-button" data-act="folders">Drive kunde inte nås. Försök igen</button>';
+      if(location.origin!==local){
+        const {voice,text,spoken}=this.variant();
+        const query=spoken?'&amp;voice='+voice+'&amp;text='+text:'';
+        box.innerHTML=`<a href="${local}/?plan=${id}${query}" target="_blank" rel="noopener noreferrer">Arkivera original i Drive ↗</a>`;
+      } else if(this.folderError)box.innerHTML='<button class="text-button" data-act="folders">Drive kunde inte nås. Försök igen</button>';
       return;
     }
     const items=this.uploads.filter(x=>x.id===id);
@@ -242,9 +278,30 @@ class Posts extends Base {
   }
   find(selector) { return this.querySelector(selector); }
   get plan(){ return this.plans[this.index]; }
+  variant(p=this.plan) {
+    const selected=this.choices[p.id];
+    const code=name=>p.locales&&has(p.locales,selected?.[name])?selected[name]:'en';
+    const voice=code('voice'),text=code('text'),pair=voice+'-'+text;
+    // Older English drafts and their IndexedDB entries use the unmodified plan ID.
+    const id=pair==='en-en'?p.id:p.id+':'+pair;
+    const path=moviePath(p.id,pair);
+    const movie=location.origin===local&&p.exports?.[pair]===path?path:null;
+    return {voice,text,pair,id,movie,spoken:p.locales?.[voice],written:p.locales?.[text]};
+  }
   draft(p=this.plan) {
-    if(!has(this.drafts,p.id)) this.drafts[p.id]={target:p.target,copy:p.caption,title:p.title,checks:[]};
-    return this.drafts[p.id];
+    const {id,written}=this.variant(p);
+    const fresh=locale=>({target:p.target,copy:locale?.caption??p.caption,title:locale?.title??p.title});
+    if(!has(this.drafts,p.id))this.drafts[p.id]={...fresh(p.locales?.en),checks:[]};
+    if(!has(this.drafts,id))this.drafts[id]=fresh(written);
+    // Rejoin the shared capture checklist after restoring drafts from JSON.
+    this.drafts[id].checks=this.drafts[p.id].checks;
+    return this.drafts[id];
+  }
+  setLanguages(voice,text) {
+    const p=this.plan;
+    if(!p.locales||!has(p.locales,voice)||!has(p.locales,text))return;
+    this.choices[p.id]={voice,text};
+    this.show();
   }
   merge(plans) {
     if(!Array.isArray(plans)||!plans.length||!plans.every(validPlan)) throw Error('Välj filen Recording plans.json.');
@@ -253,7 +310,7 @@ class Posts extends Base {
   }
   save() {
     try {
-      localStorage.setItem(key,JSON.stringify({plans:this.plans,drafts:this.drafts,selected:this.plan.id}));
+      localStorage.setItem(key,JSON.stringify({plans:this.plans,drafts:this.drafts,choices:this.choices,selected:this.plan.id}));
     } catch { this.find('.post-storage').textContent='Webbläsaren kunde inte spara utkastet. Behåll din originalfil.'; }
   }
   offline() {
@@ -269,26 +326,70 @@ class Posts extends Base {
       const d=this.draft(p);
       return `<button class="post-item" data-pick="${i}" aria-pressed="${i===this.index}">
         <span>${number(i+1)}</span><span><strong>${escape(p.title)}</strong>
-        <small>${accounts[d.target][1]} · ${stageLabel(d)}</small></span></button>`;
+        <small>${p.locales?this.variant(p).pair.toUpperCase()+' · ':''}${accounts[d.target][1]} · ${stageLabel(d)}</small></span></button>`;
     }).join('');
+  }
+  languagePanel({voice,text,written,movie,pair}) {
+    if(!written)return '';
+    const p=this.plan;
+    const select=(name,label,value)=>`<label>${label}<select data-lang="${name}">
+      ${Object.entries(languages).filter(([code])=>has(p.locales,code)).map(([code,name])=>
+        `<option value="${code}" ${code===value?'selected':''}>${name}</option>`).join('')}</select></label>`;
+    const hook=written.hook.split(/[|\n]+/).map(s=>s.trim()).filter(Boolean);
+    if(hook.length===1&&hook[0].includes(' ')){
+      const words=hook.pop().split(/\s+/), split=Math.ceil(words.length/2);
+      hook.push(words.slice(0,split).join(' '),words.slice(split).join(' '));
+    }
+    return `<div class="post-languages">
+      <div class="post-selects">${select('voice','Röst',voice)}${select('text','Text',text)}</div>
+      <div class="post-tools">
+        ${p.locales.es&&p.locales.fr?`<button class="button secondary" data-act="preset" aria-pressed="${pair==='es-fr'}">Spansk röst + fransk text</button>`:''}
+        <button class="text-button" data-act="srt">Hämta undertexter · ${text.toUpperCase()}.srt ↓</button>
+      </div>
+      <div class="post-artwork">
+        <div class="post-hook" lang="${text}">${hook.map(line=>`<span>${escape(line)}</span>`).join(' ')}</div>
+        ${movie?`<img data-cover alt="Omslag · ${languages[text]}" width="108" height="192" decoding="async">
+          <small hidden data-cover-error>Omslaget kunde inte visas.</small>`:''}
+      </div>
+      <p class="post-tip">Öppna med en kort rad i vitt och lyft sista orden i limegrönt. <a href="https://www.instagram.com/endlesspeaks.game/reel/DhFvhKdPZ5V/" target="_blank" rel="noopener noreferrer">Se exemplet från @endlesspeaks.game ↗</a></p>
+      <p class="post-tip">${movie?
+        'Lyssna igenom den syntetiska berättarrösten och kontrollera undertexterna. <b>Använd video</b> lägger just den här filmen i ditt utkast. Du publicerar själv.':
+        `Spela in rösten på ${languages[voice].toLowerCase()} och bifoga ljudet när du gör filmen. Kontrollera tiderna i SRT-mallen mot rösten. Språkvalet byter bara manus och text.`}</p>
+      ${movie?`<div class="post-export">
+        <strong>Färdig film · ${pair.toUpperCase()}</strong>
+        <div class="actions">
+          <a data-export="movie" download="${p.id}-${pair}.mp4" href="${movie}">Video ↓</a>
+          <a data-export="cover" download="${p.id}-${pair}.cover.jpg" href="${movie.replace('.mp4','.cover.jpg')}">Omslag ↓</a>
+          <button class="button" data-act="use-video">Använd video</button>
+        </div>
+        <span role="status" data-edit-status></span>
+      </div>`:''}
+    </div>`;
   }
   show() {
     this.release();
     this.list();
     const p=this.plan,d=this.draft(), ref=has(formats,p.source)?formats[p.source]:null;
+    const variant=this.variant(),{voice,text,spoken,written}=variant;
+    if(location.origin===local&&new URLSearchParams(location.search).has('plan')){
+      history.replaceState(null,'','?plan='+p.id+(spoken?'&voice='+voice+'&text='+text:'')+location.hash);
+    }
     const [platform,handle,editor]=accounts[d.target];
     const youtube=d.target===yt;
     this.find('[data-selected]').innerHTML=`
       <article class="panel post-script">
         <div class="post-block">
           <div class="post-kicker">${escape(p.map)} ${p.seconds?' · '+Number(p.seconds)+' s':''}</div>
-          <h3>${escape(p.title)}</h3>
+          <h3 lang="${text}">${escape(written?.title??p.title)}</h3>
           ${ref?`<a href="${sourceLink(p.source)}" target="_blank" rel="noopener noreferrer">Original · ${ref[0]} visningar ↗</a>`:''}
         </div>
+        ${this.languagePanel(variant)}
         ${p.beats.length?`<div class="panel-header"><h2>Manus & bild</h2><button class="text-button" data-act="script">Kopiera manus</button></div>
           ${p.beats.map(([time,line,shot],i)=>`<label class="post-beat">
           <input type="checkbox" data-shot="${i}" ${d.checks[i]?'checked':''} aria-label="Åk ${i+1} inspelat">
-          <span>${escape(time)} s</span><span><b lang="en">${escape(line)}</b><small>${escape(shot)}</small></span>
+          <span>${escape(time)} s</span><span><b lang="${voice}">${escape(spoken?.voice[i]??line)}</b>
+          ${written?`<span class="post-subtitle" lang="${text}">${escape(written.subs[i])}</span>`:''}
+          <small>${escape(shot)}</small></span>
           </label>`).join('')}`:`<div class="post-block">${escape(ref?.[2]||'Lägg till din färdiga Shredbound-video nedan.')}</div>`}
       </article>
       <div data-originals></div>
@@ -309,8 +410,8 @@ class Posts extends Base {
             </div>
             <div class="post-copy">
               <label>Konto<select data-field="target">${Object.entries(accounts).map(([id,[name,tag]])=>`<option value="${id}" ${d.target===id?'selected':''}>${name} · ${tag}</option>`).join('')}</select></label>
-              ${youtube?`<label>Titel<input data-field="title" maxlength="100" value="${escape(d.title)}"></label>`:''}
-              <label>${youtube?'Beskrivning':'Inläggstext'}<textarea data-field="copy" rows="4" maxlength="2200">${escape(d.copy)}</textarea></label>
+              ${youtube?`<label>Titel<input data-field="title" lang="${text}" maxlength="100" value="${escape(d.title)}"></label>`:''}
+              <label>${youtube?'Beskrivning':'Inläggstext'}<textarea data-field="copy" lang="${text}" rows="4" maxlength="2200">${escape(d.copy)}</textarea></label>
               <div class="post-tools"><button class="text-button" data-act="copy">Kopiera text</button>
                 <button class="button" data-act="post" disabled>Post ↗</button></div>
             </div>
@@ -324,13 +425,18 @@ class Posts extends Base {
           </details><button class="text-button" data-act="mark" hidden></button></div>
         </div>
       </article>`;
+    const cover=this.find('[data-cover]');
+    if(cover){
+      cover.onerror=()=>{cover.hidden=true;cover.nextElementSibling.hidden=false;};
+      cover.src=variant.movie.replace('.mp4','.cover.jpg');
+    }
     this.drawArchive();
     this.save();
     this.refresh();
     const item=this.find('[data-pick][aria-pressed=true]');
     if(item&&matchMedia('(max-width: 760px)').matches)this.find('[data-list]').scrollLeft=item.offsetLeft-this.find('[data-list]').offsetLeft;
     const token=this.selection;
-    if(d.filename)recording(p.id).then(file=>{
+    if(d.filename)recording(variant.id).then(file=>{
       if(this.selection!==token)return;
       if(!file||file.name!==d.filename||file.size!==d.bytes||file.lastModified!==d.modified)throw Error();
       this.preview(file);
@@ -361,21 +467,55 @@ class Posts extends Base {
     this.find('[data-act=file] b').textContent='Byt video';
     this.refresh();
   }
+  async localEdit(action) {
+    const {movie,pair}=this.variant(),p=this.plan,d=this.draft(),token=this.selection;
+    const attach=action==='use-video', cover=action==='cover';
+    if(!movie||this.loadingMovie||(attach&&(d.live||d.job||d.busy||this.storing)))return;
+    if(attach&&d.filename&&!confirm('Byt ut den sparade videon i den här språkversionen?'))return;
+    const controller=this.loadingMovie=new AbortController();
+    this.refresh();
+    const status=this.find('[data-edit-status]');
+    status.textContent=cover?'Hämtar omslaget…':'Hämtar filmen…';
+    const name=p.id+'-'+pair+(cover?'.cover.jpg':'.mp4');
+    let blob;
+    try {
+      // WebKit navigation downloads can omit Sec-Fetch-Site. Keep the helper
+      // same-origin only by fetching the validated path before saving the blob.
+      const path=cover?movie.replace('.mp4','.cover.jpg'):movie;
+      const res=await fetch(path,{credentials:'omit',redirect:'error',cache:'no-store',signal:controller.signal});
+      if(!res.ok||!res.headers.get('content-type')?.startsWith(cover?'image/jpeg':'video/mp4'))throw Error();
+      if(attach&&Number(res.headers.get('content-length'))>1024**3){
+        status.textContent='Filmen är större än 1 GiB. Hämta den för manuell uppladdning.';
+        return;
+      }
+      blob=await res.blob();
+      if(!blob.size)throw Error();
+      status.textContent='';
+    } catch {
+      status.textContent='Kunde inte hämta filen. Kontrollera den på din Mac.';
+      return;
+    } finally {
+      if(this.loadingMovie===controller){this.loadingMovie=null;this.refresh();}
+    }
+    if(this.selection!==token)return;
+    if(attach)await this.attach(new File([blob],name,{type:'video/mp4'}));
+    else downloadFile(name,blob);
+  }
   async attach(file) {
-    const d=this.draft(), p=this.plan;
-    if(!file||d.live||d.job||d.busy||this.storing)return;
+    const d=this.draft(), {id}=this.variant(),token=this.selection;
+    if(!file||d.live||d.job||d.busy||this.storing||this.loadingMovie)return;
     if(!/\.(mp4|mov)$/i.test(file.name)||file.size<12||file.size>1024**3)
       throw Error('Välj en MP4- eller MOV-video på högst 1 GiB.');
     if(await file.slice(4,8).text()!=='ftyp')throw Error('Filen ser inte ut som en MP4- eller MOV-video.');
-    if(p!==this.plan||d.job||d.busy||d.live||this.storing)return;
+    if(this.selection!==token||d.job||d.busy||d.live||this.storing||this.loadingMovie)return;
     this.storing=true;
     this.refresh();
     this.warn('Sparar videon i webbläsaren…');
     try {
-      await recording(p.id,file);
+      await recording(id,file);
       Object.assign(d,{filename:file.name,bytes:file.size,modified:file.lastModified,prepared:false,message:''});
       this.save();
-      if(p===this.plan)this.show();
+      if(this.draft()===d)this.show();
     } catch {
       this.find('.post-storage').textContent='Videon kunde inte sparas lokalt. Använd ett vanligt fönster och kontrollera ledigt utrymme.';
     } finally { this.storing=false; this.refresh(); }
@@ -383,13 +523,13 @@ class Posts extends Base {
   refresh() {
     if(!this.isConnected||!this.plan)return;
     const d=this.draft(), video=this.find('video');
-    const locked=!!(d.job||d.live||d.busy||this.storing);
-    this.querySelectorAll('[data-field],[data-act=file],[data-act=remove]').forEach(el=>el.disabled=locked);
+    const locked=!!(d.job||d.live||d.busy||this.storing||this.loadingMovie);
+    this.querySelectorAll('[data-field],[data-act=file],[data-act=remove],[data-act=use-video]').forEach(el=>el.disabled=locked);
     const invalid=d.target===yt && this.loaded && (video.videoWidth>video.videoHeight || video.duration>180);
     this.find('[data-act=post]').disabled=locked||!this.loaded||invalid;
     const mark=this.find('[data-act=mark]');
     mark.hidden=!d.filename;
-    mark.disabled=Boolean(this.storing||d.busy||(d.job&&!d.prepared&&!d.manual));
+    mark.disabled=Boolean(this.storing||this.loadingMovie||d.busy||(d.job&&!d.prepared&&!d.manual));
     mark.textContent=d.live?'Ångra publiceringsmarkering':'Markera som publicerad';
     this.find('[data-state]').textContent=stageLabel(d);
     this.warn(invalid?'Shorts kräver stående eller kvadratisk video på högst tre minuter.':
@@ -408,7 +548,9 @@ class Posts extends Base {
   }
   async change(field) {
     const d=this.draft();
-    if(field.matches('[data-takes]')) {
+    if(field.matches('[data-lang]')) {
+      this.setLanguages(this.find('[data-lang=voice]').value,this.find('[data-lang=text]').value);
+    } else if(field.matches('[data-takes]')) {
       const files=[...field.files];field.value='';
       this.addOriginals(files);
     } else if(field.matches('[data-video]')) {
@@ -434,6 +576,11 @@ class Posts extends Base {
     }
   }
   async clickAction(event) {
+    const link=event.target.closest('a[data-export]');
+    if(link){
+      event.preventDefault();
+      return this.localEdit(link.dataset.export);
+    }
     const el=event.target.closest('button');
     if(!el||el.disabled)return;
     const d=this.draft(),p=this.plan;
@@ -444,6 +591,13 @@ class Posts extends Base {
       return;
     }
     switch(el.dataset.act) {
+      case 'preset': this.setLanguages('es','fr');break;
+      case 'use-video': await this.localEdit('use-video');break;
+      case 'srt': {
+        const {written,pair}=this.variant();
+        downloadFile(p.id+'-'+pair+'.srt',new Blob([written.srt],{type:'application/x-subrip;charset=utf-8'}));
+        break;
+      }
       case 'folders': await this.loadFolders();break;
       case 'originals': this.find('[data-takes]').click();break;
       case 'retry-take': {
@@ -465,11 +619,11 @@ class Posts extends Base {
       case 'file': this.find('[data-video]').click();break;
       case 'remove':
         if(!confirm('Ta bort videokopian från det här utkastet? Originalfilen finns kvar.'))return;
-        await recording(p.id,null);
+        await recording(this.variant().id,null);
         Object.assign(d,{filename:'',prepared:false,message:''});this.save();this.show();break;
       case 'script':
       case 'copy': {
-        const text=el.dataset.act==='script'?p.beats.map(b=>b[1]).join('\n'):postText(d.target,d.title,d.copy);
+        const text=el.dataset.act==='script'?(this.variant().spoken?.voice??p.beats.map(b=>b[1])).join('\n'):postText(d.target,d.title,d.copy);
         try {await navigator.clipboard.writeText(text);el.textContent='Kopierat ✓';}
         catch {if(el.dataset.act==='copy')this.find('textarea').select();this.warn('Markera och kopiera texten manuellt.');}
         break;

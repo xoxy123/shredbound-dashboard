@@ -4,9 +4,12 @@ import json
 import os
 import re
 import secrets
+import shutil
+import stat
 import subprocess
 import threading
 import time
+from contextlib import ExitStack, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote
@@ -28,6 +31,35 @@ ASSETS = {
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
 }
 ALLOWED_HEADERS = {"content-type", "x-shredbound-posts", "x-target", "x-caption"}
+
+
+PUBLIC_API = re.compile(r"/(plans|prepare|status/[0-9a-f]{32})")
+LOCAL_EDIT = re.compile(r"/edits/([a-z0-9-]{1,72})/([a-z]{2}-[a-z]{2})(\.mp4|\.cover\.jpg)")
+
+
+@contextmanager
+def local_file(root, *parts):
+    # Resolve each validated component relative to an already open directory.
+    # No path can be replaced by a symlink between checking it and opening it.
+    with ExitStack() as stack:
+        parent = None
+        for directory in (root, *parts[:-1]):
+            parent = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+            stack.callback(os.close, parent)
+        fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        stack.callback(os.close, fd)
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("Expected a regular file")
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            yield stream
+
+
+def load_plans(root):
+    with local_file(root, "plans.json") as manifest:
+        plans = json.load(manifest)
+    if not isinstance(plans, list):
+        raise ValueError("Invalid plan list")
+    return plans
 
 
 class Bridge(ThreadingHTTPServer):
@@ -109,7 +141,8 @@ class Handler(BaseHTTPRequestHandler):
                          "base-uri 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
                          "font-src 'self' https://fonts.gstatic.com; media-src 'self' blob:; img-src 'self' blob:")
         self.send_header("Vary", "Origin")
-        if self.headers.get_all("Origin") == [PAGES] and self.headers.get_all("Host") == [self.server.host]:
+        if (PUBLIC_API.fullmatch(self.path) and self.headers.get_all("Origin") == [PAGES]
+                and self.headers.get_all("Host") == [self.server.host]):
             self.send_header("Access-Control-Allow-Origin", PAGES)
             if code == 204:
                 self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
@@ -149,13 +182,52 @@ class Handler(BaseHTTPRequestHandler):
         method = "POST" if self.path == "/prepare" else "GET"
         headers = {h.strip().lower() for h in self.headers.get("Access-Control-Request-Headers", "").split(",")}
         if (not self.allowed() or self.headers.get("Access-Control-Request-Method") != method or
-                not re.fullmatch(r"/(plans|prepare|status/[0-9a-f]{32})", self.path) or
+                not PUBLIC_API.fullmatch(self.path) or
                 not headers <= ALLOWED_HEADERS or "x-shredbound-posts" not in headers):
             return self.reply(403, "Åtkomst nekad.")
         self.reply(204)
 
+    def download_edit(self):
+        # Browser GETs generally carry Sec-Fetch-Site but no Origin. If both
+        # are present they must agree. The hosted dashboard cannot fetch edits.
+        origin, site = self.headers.get_all("Origin"), self.headers.get_all("Sec-Fetch-Site")
+        if (self.headers.get_all("Host") != [self.server.host] or
+                origin not in (None, [self.server.local]) or site not in (None, ["same-origin"]) or
+                (origin is None and site is None)):
+            return self.reply(403, "Öppna Posts på din Mac.")
+        match = LOCAL_EDIT.fullmatch(self.path)
+        if not match:
+            return self.reply(404, "Filen saknas.")
+        slug, pair, suffix = match.groups()
+        movie = f"/edits/{slug}/{pair}.mp4"
+        try:
+            plans = load_plans(self.server.root)
+            if not any(isinstance(p, dict) and p.get("id") == slug
+                       and isinstance(p.get("exports"), dict) and p["exports"].get(pair) == movie
+                       for p in plans):
+                return self.reply(404, "Filen saknas.")
+            with local_file(self.server.root, "edits", slug, pair + suffix) as stream:
+                size = os.fstat(stream.fileno()).st_size
+                if not size:
+                    return self.reply(404, "Filen saknas.")
+                self.send_response(200)
+                self.send_header("Content-Type", "video/mp4" if suffix == ".mp4" else "image/jpeg")
+                self.send_header("Content-Length", str(size))
+                self.send_header("Content-Disposition", f'attachment; filename="{slug}-{pair}{suffix}"')
+                self.send_header("Cache-Control", "private, no-store")
+                self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                shutil.copyfileobj(stream, self.wfile, length=1024 * 1024)
+        except (ConnectionError, TimeoutError):
+            self.close_connection = True
+        except (OSError, ValueError):
+            return self.reply(404, "Filen saknas.")
+
     def do_GET(self):
-        if re.fullmatch(r"/\?plan=[a-z0-9-]{1,72}", self.path):
+        if self.path.startswith("/edits/"):
+            return self.download_edit()
+        if re.fullmatch(r"/\?plan=[a-z0-9-]{1,72}(?:&voice=[a-z]{2}&text=[a-z]{2})?", self.path):
             self.path = "/"
         if self.path in ASSETS:
             if self.headers.get_all("Host") != [self.server.host]:
@@ -177,10 +249,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(503, "Kontrollera Drive-mapparna.")
         if self.path == "/plans":
             try:
-                plans = json.loads((self.server.root / "plans.json").read_text(encoding="utf-8"))
-                if not isinstance(plans, list):
-                    raise ValueError()
-                return self.reply(200, plans)
+                return self.reply(200, load_plans(self.server.root))
             except FileNotFoundError:
                 return self.reply(200, [])
             except (OSError, ValueError):
