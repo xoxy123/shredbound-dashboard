@@ -1,6 +1,6 @@
 # Shredbound Dashboard
 
-Public dashboard with the layout and palette of Studywarts Dashboard. Swedish UI, five tabs (William, 2026-11-23): feedback, players (Spelare), store sales (Försäljning), budget and goals (Mål). The older views (Koder, Domare, content, analysis, videos, builds, overview) stay in the code without a tab. The admin key is unlocked at the bottom of Spelare and Försäljning.
+Public dashboard with the layout and palette of Studywarts Dashboard. The Swedish UI includes Feedback, Spelare, Försäljning, Budget, Mål, Healthy page and Posts. The older views (Koder, Domare, content, analysis, videos, builds, overview) stay in the code without a tab. The admin key is unlocked at the bottom of Spelare and Försäljning.
 
 Feedback is text plus an optional image or video. Either may be submitted alone. Files may also be dropped or images pasted. No title, category, priority, or build fields are required. Feedback can be edited, marked fixed, archived, and restored.
 
@@ -35,7 +35,11 @@ These three tabs read Shredbound's Supabase project (`yptfcpxaihfboteltuhq`), no
 
 **Mål (goals).** Two views. *Försäljning*: sales in kronor today, this week (Monday first) and this month against 600 kr a day, 4 200 a week and 18 000 a month (600 x 30); "i fas" means at least the goal spread evenly over the time gone, marked "nu" on each bar. Amounts are what Stripe settles in SEK (`settled` on each payment from `stripe-stats`), so this view needs the admin key. *Sociala medier*: Instagram @shredbound.game followers against 1 200 by 31 December 2026, the followers needed per day and week, and in phase along a straight line from the first reading. The `funnel` function's `public.social` reads the Instagram embed page live (at most every 5 minutes) into `public.social_readings`; pg_cron `shredbound-social-daily` takes one reading a day. Older goal records sit under "Andra mål".
 
-**Sales chart.** Försäljning shows sales in kronor per hour today (with each sale's time), per day this week, or per day this month with the 600 kr line; admin only. Views (Instagram, clippers) are no longer shown on this tab.
+**Sales chart.** Försäljning shows sales in kronor per hour today (with each sale's time), per day this week, or per day this month with the current daily goal line; admin only. Views (Instagram, clippers) are no longer shown on this tab.
+
+**Sales comparisons and goals.** The admin view starts with paid Stripe settlements in SEK after refunds, before fees. Two pyramids scale in area by revenue. Revenue and purchase count compare the same elapsed portion of the previous local day, Monday-first week or calendar month. A shorter preceding month limits comparison to the common dates. The actual total remains visible. A zero baseline shows the absolute change. Missing settlements or insufficient history suppress percentages.
+
+Set a recurring weekly or monthly amount in Försäljning or Mål. The preference is local to that browser. A weekly setting covers Monday through Sunday. A monthly setting divides the full amount by calendar day and assigns the rounding remainder so the displayed partial weeks add up to the monthly target. Reset restores 600 / 4,200 / 18,000 SEK. Run `npm run build` before the offline browser tests.
 
 **New-sale party.** On load, every 90 seconds and when the page becomes visible, the dashboard reads the public sale count; if it is higher than what this browser saw last (`shredbound.salesSeen` in localStorage), it shows "Congratulations! N new sales since you last checked — LEZZ GOOO BRO" with confetti.
 

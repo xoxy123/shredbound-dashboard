@@ -9,8 +9,10 @@ import online from './online.js?text';
 import judges from './judges.js?text';
 import healthy from './healthy.js?text';
 import posts from './posts.js?text';
+import salesMetrics from './sales-metrics.js?text';
+import salesView from './sales-view.js?text';
 import icon from './favicon.svg';
-const assets={'/':[html,'text/html'],'/index.html':[html,'text/html'],'/style.css':[css,'text/css'],'/client.js':[client,'text/javascript'],'/model.js':[model,'text/javascript'],'/online.js':[online,'text/javascript'],'/judges.js':[judges,'text/javascript'],'/healthy.js':[healthy,'text/javascript'],'/posts.js':[posts,'text/javascript'],'/favicon.svg':[icon,'image/svg+xml'],'/config.js':[config,'text/javascript']};
+const assets={'/':[html,'text/html'],'/index.html':[html,'text/html'],'/style.css':[css,'text/css'],'/client.js':[client,'text/javascript'],'/model.js':[model,'text/javascript'],'/online.js':[online,'text/javascript'],'/judges.js':[judges,'text/javascript'],'/healthy.js':[healthy,'text/javascript'],'/posts.js':[posts,'text/javascript'],'/sales-metrics.js':[salesMetrics,'text/javascript'],'/sales-view.js':[salesView,'text/javascript'],'/favicon.svg':[icon,'image/svg+xml'],'/config.js':[config,'text/javascript']};
 export default{async fetch(request,env){
  let response;const path=new URL(request.url).pathname,origin=request.headers.get('Origin'),cors=allowedOrigin(origin);
  if(path.startsWith('/api/')){if(request.method==='OPTIONS')response=new Response(null,{status:cors?204:403});else response=await api(request,env);}
