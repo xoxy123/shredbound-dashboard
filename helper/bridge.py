@@ -4,6 +4,7 @@ import json
 import os
 import re
 import secrets
+import subprocess
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -11,8 +12,10 @@ from pathlib import Path
 from urllib.parse import unquote
 
 if __package__:
+    from . import archive
     from .composer import prepare, valid_target
 else:
+    import archive
     from composer import prepare, valid_target
 
 ROOT = Path.home() / "Library/Application Support/Shredbound Posts"
@@ -41,6 +44,7 @@ class Bridge(ThreadingHTTPServer):
                 path.unlink()
         self.lock = threading.Lock()
         self.busy = set()
+        self.archive_lock = threading.Lock()
         self.jobs = {}
 
     def status(self, key):
@@ -151,6 +155,8 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(204)
 
     def do_GET(self):
+        if re.fullmatch(r"/\?plan=[a-z0-9-]{1,72}", self.path):
+            self.path = "/"
         if self.path in ASSETS:
             if self.headers.get_all("Host") != [self.server.host]:
                 return self.reply(403, "Åtkomst nekad.")
@@ -162,6 +168,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, asset, mime)
         if not self.api():
             return self.reply(403, "Åtkomst nekad.")
+        if self.path == "/archive":
+            if self.headers.get("Origin", self.server.local) != self.server.local:
+                return self.reply(403, "Öppna Posts på din Mac.")
+            try:
+                return self.reply(200, archive.listing(self.server.root))
+            except (OSError, ValueError):
+                return self.reply(503, "Kontrollera Drive-mapparna.")
         if self.path == "/plans":
             try:
                 plans = json.loads((self.server.root / "plans.json").read_text(encoding="utf-8"))
@@ -178,9 +191,42 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, status)
         self.reply(404, "Hittades inte.")
 
+    def archive_take(self, slug):
+        if self.headers.get_all("Origin") != [self.server.local]:
+            return self.reply(403, "Öppna Posts på din Mac.")
+        if (any(len(self.headers.get_all(k, [])) != 1 for k in (
+                "Content-Type", "Content-Length", "X-File-Name", "X-Upload-Id"))
+                or "Transfer-Encoding" in self.headers
+                or self.headers.get_content_type() != "application/octet-stream"):
+            return self.reply(400, "Ofullständig begäran.")
+        length = self.headers["Content-Length"]
+        if not re.fullmatch("[0-9]{1,11}", length) or not 0 < int(length) <= archive.LIMIT:
+            return self.reply(413, "Välj en fil på högst 20 GiB.")
+        ticket = self.headers["X-Upload-Id"]
+        try:
+            if not re.fullmatch("[a-f0-9]{32}", ticket):
+                raise ValueError
+            name = archive.filename(self.headers["X-File-Name"])
+            pair = archive.config(self.server.root).get(slug)
+        except (ValueError, OSError):
+            return self.reply(400, "Kontrollera filnamn och Drive-mappar.")
+        if not pair:
+            return self.reply(404, "Inspelningsmappen saknas.")
+        if not self.server.archive_lock.acquire(blocking=False):
+            return self.reply(409, "En annan fil laddas upp. Försök igen när den är klar.")
+        try:
+            result = archive.store(self.server.root, slug, pair, name, int(length), self.rfile, ticket)
+        except (ValueError, OSError, EOFError, subprocess.SubprocessError):
+            return self.reply(503, "Två kopior kunde inte verifieras. Behåll filen och försök igen.")
+        finally:
+            self.server.archive_lock.release()
+        self.reply(200, result)
+
     def do_POST(self):
         if not self.api():
             return self.reply(403, "Åtkomst nekad.")
+        if re.fullmatch("/archive/[a-z0-9-]{1,72}", self.path):
+            return self.archive_take(self.path.split("/")[-1])
         if self.path != "/prepare":
             return self.reply(404, "Hittades inte.")
         if any(len(self.headers.get_all(k, [])) != 1 for k in (

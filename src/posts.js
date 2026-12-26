@@ -1,5 +1,6 @@
 // Posts are device-local. Never write scripts or recordings to public dashboard records.
 const local = 'http://127.0.0.1:47328';
+const archiveTypes = '.mp4,.mov,.m4v,.webm,.mkv,.wav,.m4a,.aac,.mp3,.flac,.aiff,.ogg';
 const key = 'shredbound.posts.v1';
 const ig = 'instagram:shredbound.game', tt = 'tiktok:shredbound.official', yt = 'youtube:shredbound';
 export const accounts = {
@@ -86,6 +87,8 @@ class Posts extends Base {
   connectedCallback() {
     this.plans=[];
     this.drafts={};
+    this.folders=new Map();
+    this.uploads=[];
     this.index=0;
     this.innerHTML='<div class="loading">Hämtar inspelningslistan…</div>';
     this.start();
@@ -111,10 +114,13 @@ class Posts extends Base {
       const plans=await bridge('/plans',{signal:AbortSignal.timeout(5000)});
       this.connected=true;
       if(plans.length) this.merge(plans);
+      this.helperPlans=new Set(plans.map(p=>p.id));
     } catch { this.connected=false; }
     if(!this.isConnected)return;
     if(!this.plans.length)this.plans=Object.keys(formats).map(generic);
-    this.index=Math.max(0,this.plans.findIndex(p=>p.id===saved.selected));
+    const requested=new URLSearchParams(location.search).get('plan');
+    const selected=this.plans.some(p=>p.id===requested)?requested:saved.selected;
+    this.index=Math.max(0,this.plans.findIndex(p=>p.id===selected));
     this.innerHTML=`
       <div class="post-head">
         <div><h1>Posts</h1><span class="post-sub">Shredbound · Gameplay med berättarröst</span></div>
@@ -143,8 +149,13 @@ class Posts extends Base {
     this.onclick=e=>this.clickAction(e).catch(err=>this.warn(err.message));
     this.oninput=e=>this.edit(e.target);
     this.onchange=e=>this.change(e.target).catch(err=>this.warn(err.message));
-    this.ondragover=e=>{if(e.target.closest('[data-drop]'))e.preventDefault();};
+    this.ondragover=e=>{if(e.target.closest('[data-drop],[data-originals]'))e.preventDefault();};
     this.ondrop=e=>{
+      if(e.target.closest('[data-originals]')) {
+        e.preventDefault();
+        this.addOriginals([...e.dataTransfer.files]);
+        return;
+      }
       if(!e.target.closest('[data-drop]'))return;
       e.preventDefault();
       this.attach(e.dataTransfer.files[0]).catch(err=>this.warn(err.message));
@@ -152,6 +163,82 @@ class Posts extends Base {
     if(!this.connected)this.offline();
     this.show();
     this.poll();
+    if(location.origin===local)this.loadFolders();
+  }
+  async loadFolders() {
+    try {
+      const {plans}=await bridge('/archive',{signal:AbortSignal.timeout(10000)});
+      for(const [id,item] of Object.entries(plans)) {
+        if(/^https:\/\/drive\.google\.com\/drive\/folders\/[\w-]+\/?$/.test(item?.url) &&
+          Number.isSafeInteger(item.count) && item.count>=0)this.folders.set(id,item);
+      }
+      this.folderError=false;
+    } catch { this.folderError=true; }
+    this.drawArchive();
+  }
+  drawArchive() {
+    const box=this.find('[data-originals]');
+    if(!box)return;
+    const id=this.plan.id, folder=this.folders.get(id);
+    if(!folder) {
+      if(!this.helperPlans?.has(id))return;
+      if(location.origin!==local)box.innerHTML=`<a href="${local}/?plan=${id}" target="_blank" rel="noopener noreferrer">Arkivera original i Drive ↗</a>`;
+      else if(this.folderError)box.innerHTML='<button class="text-button" data-act="folders">Drive kunde inte nås. Försök igen</button>';
+      return;
+    }
+    const items=this.uploads.filter(x=>x.id===id);
+    const done=items.filter(x=>x.done).length;
+    if(!box.querySelector('[data-takes]'))box.innerHTML=`<article class="panel post-archive">
+      <div class="panel-header"><h2>Original till Drive</h2><span data-pairs></span></div>
+      <div class="post-block">
+        <button class="post-file" data-act="originals">
+          <b>Välj eller släpp råklipp och röstinspelningar</b>
+          <small>Uppladdningen startar direkt · två kopior per fil · max 20 GiB per fil</small>
+        </button>
+        <input type="file" hidden multiple data-takes accept="${archiveTypes}">
+        <div role="status" aria-live="polite" data-take-progress></div>
+        <p class="post-tip">Behåll originalen tills båda kopiorna har verifierats. <a href="${escape(folder.url)}" target="_blank" rel="noopener noreferrer">Öppna Drive-mappen ↗</a> Manuell uppladdning ger en kopia.</p>
+      </div></article>`;
+    box.querySelector('[data-pairs]').textContent=`${folder.count} ${folder.count===1?'verifierat filpar':'verifierade filpar'}`;
+    box.querySelector('[data-take-progress]').innerHTML=items.length?`
+      <p>${done} av ${items.length} filer klara i den här omgången</p>
+      ${items.map(x=>`<div class="post-take"><span>${escape(x.name)}</span>
+        <span class="${x.error?'take-error':''}">${escape(x.error||x.status)}</span>
+        ${x.error&&x.file?`<button class="text-button" data-act="retry-take" data-index="${this.uploads.indexOf(x)}">Försök igen</button>`:''}</div>`).join('')}`:'';
+  }
+  addOriginals(files) {
+    const id=this.plan.id;
+    if(location.origin!==local||!this.folders.has(id))return;
+    for(const file of files) {
+      const ext=file.name.slice(file.name.lastIndexOf('.')).toLowerCase();
+      const error=!archiveTypes.split(',').includes(ext)?'Välj en ljud- eller videofil.':
+        !file.size||file.size>20*1024**3?'Filen är tom eller större än 20 GiB.':'';
+      this.uploads.push({id,ticket:crypto.randomUUID().replaceAll('-',''),name:file.name,file:error?null:file,error,status:'I kö'});
+    }
+    this.sendOriginals();
+  }
+  async sendOriginals() {
+    this.drawArchive();
+    if(this.sending)return;
+    this.sending=true;
+    try {
+      let item;
+      while((item=this.uploads.find(x=>x.file&&!x.error))) {
+        item.status='Laddar upp och verifierar…';
+        this.drawArchive();
+        try {
+          const result=await bridge('/archive/'+item.id,{method:'POST',body:item.file,headers:{
+            'Content-Type':'application/octet-stream','X-Upload-Id':item.ticket,'X-File-Name':encodeURIComponent(item.name)
+          }});
+          if(!result.name||!Number.isSafeInteger(result.count)||result.count<1)throw Error('Kunde inte bekräfta båda kopiorna.');
+          this.folders.get(item.id).count=result.count;
+          Object.assign(item,{done:true,file:null,status:'Två kopior verifierade ✓'});
+        } catch(err) {
+          item.error=err instanceof TypeError?'Kontakten bröts. Behåll originalet.':err.message||'Behåll originalet och försök igen.';
+        }
+        this.drawArchive();
+      }
+    } finally {this.sending=false;}
   }
   find(selector) { return this.querySelector(selector); }
   get plan(){ return this.plans[this.index]; }
@@ -204,6 +291,7 @@ class Posts extends Base {
           <span>${escape(time)} s</span><span><b lang="en">${escape(line)}</b><small>${escape(shot)}</small></span>
           </label>`).join('')}`:`<div class="post-block">${escape(ref?.[2]||'Lägg till din färdiga Shredbound-video nedan.')}</div>`}
       </article>
+      <div data-originals></div>
       <article class="panel post-publish">
         <div class="panel-header"><h2>Video & konto</h2><span data-state></span></div>
         <div class="post-block">
@@ -236,6 +324,7 @@ class Posts extends Base {
           </details><button class="text-button" data-act="mark" hidden></button></div>
         </div>
       </article>`;
+    this.drawArchive();
     this.save();
     this.refresh();
     const item=this.find('[data-pick][aria-pressed=true]');
@@ -319,7 +408,10 @@ class Posts extends Base {
   }
   async change(field) {
     const d=this.draft();
-    if(field.matches('[data-video]')) {
+    if(field.matches('[data-takes]')) {
+      const files=[...field.files];field.value='';
+      this.addOriginals(files);
+    } else if(field.matches('[data-video]')) {
       const file=field.files[0];field.value='';
       await this.attach(file);
     } else if(field.matches('[data-import]')) {
@@ -352,6 +444,13 @@ class Posts extends Base {
       return;
     }
     switch(el.dataset.act) {
+      case 'folders': await this.loadFolders();break;
+      case 'originals': this.find('[data-takes]').click();break;
+      case 'retry-take': {
+        const item=this.uploads[Number(el.dataset.index)];
+        if(item?.id===p.id&&item.file&&item.error){item.error='';item.status='I kö';this.sendOriginals();}
+        break;
+      }
       case 'import': this.find('[data-import]').click(); break;
       case 'new': {
         const title=prompt('Vad ska videon heta?')?.trim();

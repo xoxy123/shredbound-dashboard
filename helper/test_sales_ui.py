@@ -5,9 +5,10 @@ including Stripe, are served from disk or synthetic fixtures. No production logi
 """
 
 from datetime import datetime, timezone
+import json
 from pathlib import Path
 import unittest
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -73,6 +74,9 @@ class SalesUITest(unittest.TestCase):
             admin = action.startswith("admin.")
             if req.headers.get("x-admin-secret") != (TEST_ADMIN if admin else None):
                 return route.fulfill(status=401, json={"error": "unauthorized"})
+            if (name,action)==("funnel","public.social"):
+                return route.fulfill(json={"instagram":{"followers":340,"takenAt":"2026-06-17T13:00:00Z",
+                                      "daily":[{"day":"2026-06-10","followers":300}]}})
             if name == "stripe-stats" and action in {"public.stats", "admin.stats", "admin.refresh"}:
                 paid = [p for p in self.payments if p["status"] == "paid"]
                 response = {"connected": True, "totals": {"sales": len(paid)}, "updatedAt": NOW.isoformat()}
@@ -86,6 +90,20 @@ class SalesUITest(unittest.TestCase):
                 return route.fulfill(json={"connected": True, "sent": 0, "held": False})
         self.errors.append(f"Unexpected request blocked: {req.method} {url.path}")
         return route.abort()
+
+    def test_farm(self):
+        self.unlock()
+        self.find("nav a[href='#farm']").click()
+        link = self.find('a[href^="http://127.0.0.1:47329/"]')
+        expect(self.find("#main")).to_contain_text("340 följare")
+        href = link.get_attribute("href")
+        self.assertNotIn(TEST_ADMIN,href)
+        data = json.loads(unquote(urlsplit(href).fragment.removeprefix("metrics=")))
+        self.assertEqual(data["company"],"shredbound")
+        self.assertNotIn("payments",data)
+        self.assertEqual(data["sales"]["revenue"],600)
+        self.assertEqual(data["sales"]["previousRevenue"],300)
+        self.assertEqual(data["social"][0]["previous"],300)
 
     def unlock(self):
         self.find("#admin-secret").fill(TEST_ADMIN)

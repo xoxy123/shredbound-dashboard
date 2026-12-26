@@ -1,6 +1,6 @@
 # Shredbound Dashboard
 
-Public dashboard with the layout and palette of Studywarts Dashboard. The Swedish UI includes Feedback, Spelare, Försäljning, Budget, Mål, Healthy page and Posts. The older views (Koder, Domare, content, analysis, videos, builds, overview) stay in the code without a tab. The admin key is unlocked at the bottom of Spelare and Försäljning.
+Public dashboard with the layout and palette of Studywarts Dashboard. The Swedish UI includes Feedback, Spelare, Försäljning, Budget, Mål, Healthy page, Posts and Farm. The older views (Koder, Domare, content, analysis, videos, builds, overview) stay in the code without a tab. The admin key is unlocked at the bottom of Spelare and Försäljning.
 
 Feedback is text plus an optional image or video. Either may be submitted alone. Files may also be dropped or images pasted. No title, category, priority, or build fields are required. Feedback can be edited, marked fixed, archived, and restored.
 
@@ -87,3 +87,13 @@ Use [Posts on this Mac](http://127.0.0.1:47328/) if the web app blocks local net
 **Post** opens a dedicated Chrome window. Complete login there. If Instagram offers a Create submenu, choose Inlägg. The helper checks the visible profile again before attaching your video. It can stop if the editor or its account cannot be verified. Manual mode provides file download, copy and a link to the platform. An upload can create a private draft on the platform. Review and publish there yourself. Only **Markera som publicerad** confirms publication in the dashboard.
 
 Run `python3 -B -m unittest discover -s helper` with Chrome, Playwright and ffmpeg available. Browser tests use temporary profiles, generated fixtures and simulated editors. They never require account credentials.
+
+## Recording originals on Mac
+
+Use the original recordings box on the matching plan in the local Posts helper. Drop raw gameplay and voice files there. Keep this tab open until each file has two verified copies. The browser keeps no persistent media for this control. The separate finished-video picker still creates a local browser draft.
+
+The installer keeps the existing plans and private archive configuration. Supply a local archive.json alongside plans.json. Its keys are plan IDs. Each value contains source and recovery properties with two distinct private Drive folder IDs. Use an existing authenticated gdrive remote in Homebrew rclone. Each upload streams to a unique object in the source folder. The helper copies it to recovery and checks both file sizes, MD5 hashes and distinct IDs. Only small receipts are stored locally. Counts show completed uploads at the time of verification. The helper has no delete or sync operation. Direct uploads through Drive create only one copy. Both folders use space in the same Google account.
+
+## Farm
+
+Use the Farm tab to open the Mac-only worker map. It passes public totals or unlocked weekly totals and available Instagram counts through a URL fragment. The receiving service checks the company and strips the fragment. Choose Start working to analyze the snapshot. Never pass admin secrets, customer lists or raw payments. Keep the Mac service and private inbox outside the public app.

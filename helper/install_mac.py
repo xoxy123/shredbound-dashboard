@@ -22,7 +22,7 @@ def install():
     site.mkdir(mode=0o700, parents=True, exist_ok=True)
     if any((ROOT / "staging").glob("draft-*")):
         raise SystemExit("Close the active Posts editor before updating the helper.")
-    for file in ("bridge.py", "composer.py"):
+    for file in ("bridge.py", "composer.py", "archive.py"):
         shutil.copyfile(HERE / file, ROOT / file)
     for file in ("posts.js", "style.css", "favicon.svg"):
         shutil.copyfile(HERE.parent / "src" / file, site / file)
