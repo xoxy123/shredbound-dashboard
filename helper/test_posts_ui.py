@@ -136,6 +136,23 @@ class PostsUITest(unittest.TestCase):
         expect(self.find("sb-posts video")).to_be_visible()
         expect(self.find("[data-act=post]")).to_be_enabled()
 
+    def test_embedded_farm_keeps_posts_draft(self):
+        url = "https://shredbound-dashboard.gabriel-erikss137086.chatgpt.site/farm/?company=shredbound"
+        def farm(route):
+            self.assertNotIn("referer", route.request.headers)
+            route.fulfill(content_type="text/html", body="<textarea></textarea>")
+        self.page.route(url, farm)
+        self.page.goto(self.server.local)
+        expect(self.find(".post-beat b")).to_have_text("Would you try it?")
+        self.find("sb-posts").evaluate("(el) => el.dataset.marker='unchanged'")
+        self.find("nav [href='#farm']").click()
+        frame = self.page.frame_locator(".farm-frame")
+        expect(frame.locator("textarea")).to_be_visible()
+        expect(self.find("sb-posts")).to_be_hidden()
+        self.find("nav [href='#posts']").click()
+        expect(self.find("iframe.farm-frame")).to_have_count(0)
+        expect(self.find("sb-posts[data-marker=unchanged]")).to_be_visible()
+
     def test_multiple_entries_and_persistence(self):
         self.page.goto(self.server.local)
         expect(self.find(".post-beat b")).to_have_text("Would you try it?")

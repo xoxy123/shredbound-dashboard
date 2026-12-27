@@ -31,9 +31,9 @@ function toast(text){$('#toast').textContent=text;$('#toast').classList.add('vis
 async function request(path,options){const res=await fetch(apiUrl(path),options);let body;try{body=await res.json();}catch{throw Error('Kunde inte läsa svaret. Kontrollera anslutningen.');}if(!res.ok)throw Error(body.error||'Kunde inte spara. Försök igen.');return body;}
 function feedbackDraft(){return section==='feedback'&&!!($('#main #field-details')?.value||$('#main #field-file')?.files.length);}
 function connection(state,text){if(section==='posts'){state='ok';text='LOKALT I WEBBLÄSAREN';}$('#connection').dataset.state=state;$('#connection').textContent=text;}
-async function load(silent=false){try{const data=await request('/api/records');const changed=JSON.stringify(records)!==JSON.stringify(data.records);records=data.records;loaded=true;connection('ok','SPARAS ONLINE');if(section==='posts'&&document.querySelector('sb-posts'))return;if(!silent||changed&&section!=='healthy'&&!$('#editor').open&&!$('#viewer').open&&!feedbackDraft())render();}catch(e){connection('error','ANSLUTNING SAKNAS');if(section==='posts')return;if(!loaded)render();if(!loaded)$('#main').innerHTML=heading('','','')+`<div class="error">${h(e.message)}</div><button class="button" data-retry>Försök igen</button>`;else if(!silent)toast(e.message);}}
+async function load(silent=false){try{const data=await request('/api/records');const changed=JSON.stringify(records)!==JSON.stringify(data.records);records=data.records;loaded=true;connection('ok','SPARAS ONLINE');if(section==='posts'&&document.querySelector('sb-posts'))return;if(!silent||changed&&section!=='healthy'&&!$('#editor').open&&!$('#viewer').open&&!feedbackDraft())render();}catch(e){connection('error','ANSLUTNING SAKNAS');if(section==='posts'||section==='farm')return;if(!loaded)render();if(!loaded)$('#main').innerHTML=heading('','','')+`<div class="error">${h(e.message)}</div><button class="button" data-retry>Försök igen</button>`;else if(!silent)toast(e.message);}}
 async function patch(r,data,archived){const result=await request('/api/records/'+r.id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:r.revision,...(data?{data}:{}),...(typeof archived==='boolean'?{archived}:{})})});records=records.map(x=>x.id===r.id?result.record:x);render();return result.record;}
-function render(){if(!tabs.some(t=>t[0]===section))section='feedback';if(section==='posts'||$('#main sb-posts'))connection(loaded?'ok':'error',loaded?'SPARAS ONLINE':'ANSLUTNING SAKNAS');const s=summarize(records);$('#navigation').innerHTML=tabs.map(([id,label])=>`<a href="#${id}" ${id===section?'aria-current="page"':''}>${label}${id==='feedback'&&s.open?`<span class="nav-count">${s.open}</span>`:''}${id==='videos'&&s.pendingVideos?`<span class="nav-count">${s.pendingVideos}</span>`:''}</a>`).join('');const views={farm,overview,feedback,videos,goals,tests,analysis,budget,content,players,sales,codes,judges:judgesView,healthy:()=>healthyView(),posts:()=>'<sb-posts></sb-posts>'};$('#main').innerHTML=views[section](s);bindFilters();bindOnline();ensureOnline();if(section==='judges')mountJudges($('#main'));if(section==='healthy')mountHealthy($('#main'),render);else{unmountHealthy();$('#main').onclick=null;}$('nav a[aria-current]')?.scrollIntoView({block:'nearest',inline:'nearest'});$('#analysis-period')?.addEventListener('change',e=>{analysisWeek=e.target.value;render();});if(section==='feedback'){const form=$('#main #record-form');form.addEventListener('submit',e=>saveForm(e,'feedback',null,defaults('feedback')));const file=$('#main #field-file');file.addEventListener('change',()=>previewFile(file.files[0]));const chooseFile=files=>{if(!files.length)return;file.files=files;previewFile(file.files[0]);};form.addEventListener('dragover',e=>e.preventDefault());form.addEventListener('drop',e=>{e.preventDefault();chooseFile(e.dataTransfer.files);});form.addEventListener('paste',e=>{if(e.clipboardData.files.length){e.preventDefault();chooseFile(e.clipboardData.files);}});}}
+function render(){if(!tabs.some(t=>t[0]===section))section='feedback';if(section==='posts'||$('#main sb-posts'))connection(loaded?'ok':'error',loaded?'SPARAS ONLINE':'ANSLUTNING SAKNAS');const s=summarize(records);$('#navigation').innerHTML=tabs.map(([id,label])=>`<a href="#${id}" ${id===section?'aria-current="page"':''}>${label}${id==='feedback'&&s.open?`<span class="nav-count">${s.open}</span>`:''}${id==='videos'&&s.pendingVideos?`<span class="nav-count">${s.pendingVideos}</span>`:''}</a>`).join('');const views={overview,feedback,videos,goals,tests,analysis,budget,content,players,sales,codes,judges:judgesView,healthy:()=>healthyView(),posts:()=>'<sb-posts></sb-posts>'};if(section==='farm')renderFarm();else $('#main').innerHTML=views[section](s);bindFilters();bindOnline();ensureOnline();if(section==='judges')mountJudges($('#main'));if(section==='healthy')mountHealthy($('#main'),render);else{unmountHealthy();$('#main').onclick=null;}$('nav a[aria-current]')?.scrollIntoView({block:'nearest',inline:'nearest'});$('#analysis-period')?.addEventListener('change',e=>{analysisWeek=e.target.value;render();});if(section==='feedback'){const form=$('#main #record-form');form.addEventListener('submit',e=>saveForm(e,'feedback',null,defaults('feedback')));const file=$('#main #field-file');file.addEventListener('change',()=>previewFile(file.files[0]));const chooseFile=files=>{if(!files.length)return;file.files=files;previewFile(file.files[0]);};form.addEventListener('dragover',e=>e.preventDefault());form.addEventListener('drop',e=>{e.preventDefault();chooseFile(e.dataTransfer.files);});form.addEventListener('paste',e=>{if(e.clipboardData.files.length){e.preventDefault();chooseFile(e.clipboardData.files);}});}}
 function feedbackRow(r){const d=r.data,media=d.mediaId?h(mediaUrl(d.mediaId)):'',isVideo=d.mediaType?.startsWith('video/');return `<article class="row feedback-row" data-fixed="${d.status==='fixed'}"><button class="feedback-check" data-toggle="${r.id}" aria-label="${d.status==='fixed'?'Öppna igen':'Markera fixad'}" aria-pressed="${d.status==='fixed'}">${d.status==='fixed'?'✓':''}</button><div class="row-content"><p class="feedback-text">${h(d.details||(!d.mediaId?d.title:''))}</p>${d.status==='fixed'&&d.expected?`<p class="fix-note">${h(d.expected)}</p>`:''}${media?(isVideo?`<video class="feedback-media" controls playsinline preload="metadata" src="${media}"></video>`:`<a href="${media}" target="_blank" rel="noopener"><img class="feedback-media" src="${media}" alt="Bifogad bild" loading="lazy"></a>`):''}<div class="metadata"><span>${h(d.author)} · ${date(r.created_at)}</span>${d.videoId&&byId(d.videoId)?`<button class="timestamp" data-watch="${h(d.videoId)}" data-time="${d.timestamp??0}">▶ ${d.timestamp!=null?time(d.timestamp):'Video'}</button>`:''}${d.status==='fixed'?badge('fixed'):''}</div></div><div class="row-menu">${editButton(r)}</div></article>`;}
 
 function goalCompact(r){const d=r.data,done=d.status==='done'||d.current>=d.target,pct=done?100:Math.min(100,Math.round(d.current/d.target*100));return `<div class="row"><div class="row-content"><div class="row-title">${h(d.title)}</div><div class="goal-value"><span>${d.type==='milestone'?(done?'Klart':'Nästa milstolpe'):`${count(d.current)} / ${count(d.target)} ${h(d.unit)}`}</span><span class="accent">${pct}%</span></div><div class="meter" role="progressbar" aria-label="${h(d.title)}" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div></div></div>`;}
@@ -115,8 +115,11 @@ function playerAdmin(a){const rows=online.fillDays(a.daily,60),played=rows.filte
 function connectPanel(secret){return panel('Koppla itch.io',`<div class="panel-body"><p>Nedladdningar, köp och intäkter hämtas från itch.io med en API-nyckel (itch.io → Settings → API keys).</p>${secret?`<form id="store-key-form" class="inline-form"><label class="field" for="store-key"><span>itch.io API-nyckel</span><input id="store-key" type="password" autocomplete="off" required></label><button class="button" type="submit">Koppla</button></form><div class="error" id="store-error" role="alert"></div><p class="metric-notice">Nyckeln sparas bara på servern och visas aldrig här igen.</p>`:'<button class="text-button" data-admin-jump style="margin-top:12px">Lås upp med admin-nyckeln</button>'}</div>`);}
 function adminUnlock(){return online.adminSecret()?'':panel('Admin',`<form id="admin-form" class="panel-body"><div class="inline-form"><label class="field" for="admin-secret"><span>Admin-nyckel</span><input id="admin-secret" type="password" autocomplete="off" required></label><button class="button" type="submit">Lås upp</button></div><div class="error" id="admin-error" role="alert"></div><p class="metric-notice">Sparas bara i den här webbläsaren och skickas bara till Shredbounds egna funktioner.</p></form>`);}
 const forgetAdmin=()=>online.adminSecret()?'<button class="text-button" data-admin-forget>Glöm admin-nyckeln</button>':'';
-function farm(){
- const s=net.stripe,ig=net.social,now=new Date(),social=[];
+const farmOrigin='https://shredbound-dashboard.gabriel-erikss137086.chatgpt.site';
+function farmSnapshot(){
+ // Pair the current readings when they arrive independently.
+ if(!net.at.stripe||!net.at.social||net.loading.has('stripe')||net.loading.has('social'))return null;
+ const s=net.stripe,ig=net.social,now=new Date(Math.max(net.at.stripe||0,net.at.social||0)||Date.now()),social=[];
  const day=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
  const snap={company:'shredbound',asOf:now.toISOString(),source:'Shredbound',period:'Aktuell ögonblicksbild',social};
  if(ig?.followers!=null&&!ig.error&&!net.errors.social){
@@ -138,15 +141,31 @@ function farm(){
      snap.sales={count:s.totals.sales,products:[{name:'Shredbound',count:s.totals.sales}]};
    }
  }
- const ready=snap.sales||social.length;
- const url='https://dashboard-farm-wille.gabriel-erikss137086.chatgpt.site/?company=shredbound'+(ready?'#metrics='+encodeURIComponent(JSON.stringify(snap)):'');
- const launch='<a class="button" href="'+h(url)+'" target="_blank" rel="noopener noreferrer">Öppna Farm ↗</a>';
- return heading('','Farm','',busy())+panel('Shredbound · Snöstugan',
-   '<div class="panel-body"><div class="stats">'+stat('Marknadsföring','Finn','Manus, inspelningar och lansering')+stat('Analys','Freya','Sociala medier, köp och produkter')+stat('Coach','Jack','Mitt på gården')+'</div>'+
-   '<p>Öppna din privata Farm för att prata med Finn, Freya eller Jack. Du kan fortsätta samtalet även när din Mac är avstängd.</p>'+
-   (ready?'<p>Sammanställningen följer med när du öppnar Farm. '+h([snap.sales?snap.period+' · '+snap.sales.count+' köp'+(snap.sales.revenue!=null?' · '+krf(snap.sales.revenue):''):'',social.length?'Instagram · '+count(social[0].value)+' följare':''].filter(Boolean).join(' / '))+'.</p>':'<p>Inga siffror att skicka just nu. Du kan fortfarande öppna Farm.</p>')+
-   '<div class="actions">'+launch+'<button class="button secondary" data-farm-refresh>Hämta siffror</button></div></div>')+
-   (!online.adminSecret()?'<p class="metric-notice">Lås upp <a href="#sales">Försäljning</a> för veckans intäkter och jämförelse.</p>':'');
+ return snap.sales||social.length?snap:null;
+}
+function renderFarm(){
+ // Sales, social and feedback refresh separately. Keep the live conversation mounted.
+ const main=$('#main'),current=main.querySelector('iframe.farm-frame'),snapshot=farmSnapshot();
+ if(current){
+   current.updateTotals(snapshot);
+   return;
+ }
+ const frame=document.createElement('iframe');
+ frame.className='farm-frame';
+ frame.title='Shredbound · Farm';
+ frame.referrerPolicy='no-referrer';
+ let ready=false,latest=snapshot,previous=JSON.stringify(snapshot);
+ frame.updateTotals=data=>{
+   latest=data;
+   if(!ready||!latest)return;
+   const serialized=JSON.stringify(latest);
+   if(serialized===previous)return;
+   frame.contentWindow.postMessage({type:'farm-metrics',data:latest},farmOrigin);
+   previous=serialized;
+ };
+ frame.addEventListener('load',()=>{ready=true;frame.updateTotals(latest);});
+ frame.src=farmOrigin+'/farm/?company=shredbound'+(snapshot?'#metrics='+encodeURIComponent(previous):'');
+ main.replaceChildren(frame);
 }
 
 function sales(){return heading('','','',`<div class="actions">${busy()}${forgetAdmin()}<button class="button" data-sales-refresh>Uppdatera</button></div>`)+salesChartBlock()+funnelBlock()+buyerMail()+`<div class="subheading"><h2>Stripe</h2></div>`+stripeSales()+`<div class="subheading"><h2>itch.io</h2></div>`+itchSales()+adminUnlock();}
@@ -222,7 +241,6 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  if(ds.platform){analysisPlatform=ds.platform;render();return;}
  if(b.hasAttribute('data-code-new'))return openCodeForm();
  if(ds.goalsView){goalsView=ds.goalsView;try{localStorage.setItem('shredbound.goalsView',goalsView);}catch{}render();return;}
- if(b.hasAttribute('data-farm-refresh')){await Promise.all([fetchNet('stripe',true),fetchNet('social',true)]);return;}
  if(ds.salesRange){salesRange=ds.salesRange;try{localStorage.setItem('shredbound.salesRange',salesRange);}catch{}render();return;}
  if(b.hasAttribute('data-clippers-refresh')){b.disabled=true;await fetchNet('funnel',true);render();toast(net.errors.funnel?'Kunde inte läsa clippers just nu.':'Clippers är uppdaterade.');return;}
  if(b.hasAttribute('data-social-refresh')){b.disabled=true;await fetchNet('social',true);render();toast(net.errors.social?'Kunde inte läsa Instagram just nu.':'Följarna är uppdaterade.');return;}
@@ -311,5 +329,5 @@ function celebrate(n){document.querySelector('.party')?.remove();const reduce=ma
 
 checkNewSales();setInterval(()=>{if(document.visibilityState==='visible')checkNewSales();},90000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkNewSales();});
-if(section==='posts')render();
+if(section==='posts'||section==='farm')render();
 load();

@@ -104,4 +104,4 @@ The installer keeps the existing plans and private archive configuration. Supply
 
 ## Farm
 
-Use the Farm tab to open the private Dashboard Farm site for Shredbound. It passes public totals or unlocked weekly totals and available Instagram counts through a URL fragment. The receiving service checks the company and strips the fragment. Ask Freya to analyze the snapshot. Never pass admin secrets, customer lists or raw payments. Keep private worker conversations outside the public app.
+The Farm tab embeds the Shredbound team directly. The initial frame fragment can contain public totals or unlocked weekly totals and available Instagram counts. A refresh sends only new dated totals to the same frame using the exact Farm origin. Never pass admin secrets, customer lists or raw payments. The dashboard does not read the private conversation. The local Posts helper uses the same panel without sales data.

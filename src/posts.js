@@ -697,3 +697,28 @@ class Posts extends Base {
   }
 }
 if(globalThis.customElements) customElements.define('sb-posts',Posts);
+
+// The loopback helper runs Posts outside the main dashboard router.
+if(globalThis.document?.querySelector('#posts-helper')){
+  const panel=document.querySelector('#farm-panel');
+  function helperTab(){
+    const farm=location.hash==='#farm';
+    document.querySelector('#post-panel').hidden=farm;
+    panel.hidden=!farm;
+    for(const link of document.querySelectorAll('nav a[href^="#"]')){
+      if(link.hash===(farm?'#farm':'#posts'))link.setAttribute('aria-current','page');
+      else link.removeAttribute('aria-current');
+    }
+    if(!farm)panel.replaceChildren();
+    else if(!panel.firstChild){
+      const frame=document.createElement('iframe');
+      frame.className='farm-frame';
+      frame.title='Shredbound · Farm';
+      frame.referrerPolicy='no-referrer';
+      frame.src='https://shredbound-dashboard.gabriel-erikss137086.chatgpt.site/farm/?company=shredbound';
+      panel.append(frame);
+    }
+  }
+  window.addEventListener('hashchange',helperTab);
+  helperTab();
+}

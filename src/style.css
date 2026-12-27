@@ -297,3 +297,7 @@ sb-posts a:hover, sb-posts .text-button:hover { text-decoration:underline }
   #sales-goal-form label { flex:1 1 40% }
   #sales-goal-form input,#sales-goal-form select { font-size:16px }
 }
+
+main:has(.farm-frame){padding-block:12px}
+.farm-frame{display:block;width:100%;height:max(460px,calc(100vh - 154px));height:max(460px,calc(100dvh - 154px));border:0;border-radius:12px}
+@media(max-width:600px){main:has(.farm-frame){padding:8px}.farm-frame{height:max(435px,calc(100dvh - 171px))}}

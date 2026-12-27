@@ -17,6 +17,7 @@ SITE = Path(__file__).resolve().parents[1] / "dist/pages"
 PAGES = "https://xoxy123.github.io/shredbound-dashboard/"
 NOW = datetime(2026, 6, 17, 14, 0, tzinfo=timezone.utc)
 TEST_ADMIN = "test-only-admin"
+FARM = "https://shredbound-dashboard.gabriel-erikss137086.chatgpt.site/farm/"
 
 
 def payment(day, amount, status="paid"):
@@ -63,6 +64,13 @@ class SalesUITest(unittest.TestCase):
                 file = SITE / (url.path.removeprefix("/shredbound-dashboard/") or "index.html")
                 if file.parent == SITE and file.suffix in {".js", ".css", ".html", ".svg"} and file.is_file():
                     return route.fulfill(path=file)
+            if req.url.startswith(FARM+"?company=shredbound"):
+                self.assertNotIn("referer", req.headers)
+                self.calls.append(("frame", "load"))
+                return route.fulfill(content_type="text/html", body="""<textarea></textarea><output></output>
+                    <script>addEventListener('message',e=>{
+                      if(e.data.type==='farm-metrics')document.querySelector('output').textContent=JSON.stringify(e.data.data)
+                    })</script>""")
             if url.path == "/api/records":
                 return route.fulfill(json={"records": []})
             if url.hostname == "fonts.googleapis.com":
@@ -94,18 +102,37 @@ class SalesUITest(unittest.TestCase):
     def test_farm(self):
         self.unlock()
         self.find("nav a[href='#farm']").click()
-        link = self.find('a[href^="https://dashboard-farm-wille.gabriel-erikss137086.chatgpt.site/"]')
-        expect(self.find("#main")).to_contain_text("340 följare")
-        href = link.get_attribute("href")
-        self.assertEqual(urlsplit(href).query, "company=shredbound")
-        self.assertEqual(link.get_attribute("rel"), "noopener noreferrer")
+        frame = self.find("iframe.farm-frame")
+        expect(frame).to_be_visible()
+        expect(frame).to_have_attribute("referrerpolicy", "no-referrer")
+        expect(self.find("#main a[target=_blank]")).to_have_count(0)
+        href = frame.get_attribute("src")
+        self.assertTrue(href.startswith(FARM+"?company=shredbound"))
         self.assertNotIn(TEST_ADMIN,href)
-        data = json.loads(unquote(urlsplit(href).fragment.removeprefix("metrics=")))
+        chat = self.page.frame_locator("iframe.farm-frame")
+        if urlsplit(href).fragment:
+            data = json.loads(unquote(urlsplit(href).fragment.removeprefix("metrics=")))
+        else:
+            expect(chat.locator("output")).to_contain_text("340")
+            data = json.loads(chat.locator("output").text_content())
         self.assertEqual(data["company"],"shredbound")
         self.assertNotIn("payments",data)
         self.assertEqual(data["sales"]["revenue"],600)
         self.assertEqual(data["sales"]["previousRevenue"],300)
         self.assertEqual(data["social"][0]["previous"],300)
+
+        # Updated dashboard totals go only to the live frame. Preserve the draft.
+        chat.locator("textarea").fill("utkast")
+        self.payments.append(payment("06-17",25))
+        self.find("#refresh").click()
+        expect(chat.locator("output")).to_contain_text('"revenue":625')
+        self.assertNotIn(TEST_ADMIN,chat.locator("output").text_content())
+        expect(chat.locator("textarea")).to_have_value("utkast")
+        self.assertEqual(self.calls.count(("frame","load")), 1)
+        self.page.set_viewport_size({"width":390,"height":844})
+        self.assertLessEqual(frame.bounding_box()["width"],390)
+        self.find("nav a[href='#sales']").click()
+        expect(frame).to_have_count(0)
 
     def unlock(self):
         self.find("#admin-secret").fill(TEST_ADMIN)

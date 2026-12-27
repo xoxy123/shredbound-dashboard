@@ -138,6 +138,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Content-Security-Policy",
                          "default-src 'self'; frame-ancestors 'none'; object-src 'none'; "
+                         "frame-src https://shredbound-dashboard.gabriel-erikss137086.chatgpt.site; "
                          "base-uri 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
                          "font-src 'self' https://fonts.gstatic.com; media-src 'self' blob:; img-src 'self' blob:")
         self.send_header("Vary", "Origin")
