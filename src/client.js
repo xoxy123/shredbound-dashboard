@@ -139,11 +139,11 @@ function farm(){
    }
  }
  const ready=snap.sales||social.length;
- const url='http://127.0.0.1:47329/?company=shredbound'+(ready?'#metrics='+encodeURIComponent(JSON.stringify(snap)):'');
+ const url='https://dashboard-farm-wille.gabriel-erikss137086.chatgpt.site/?company=shredbound'+(ready?'#metrics='+encodeURIComponent(JSON.stringify(snap)):'');
  const launch='<a class="button" href="'+h(url)+'" target="_blank" rel="noopener noreferrer">Öppna Farm ↗</a>';
  return heading('','Farm','',busy())+panel('Shredbound · Snöstugan',
    '<div class="panel-body"><div class="stats">'+stat('Marknadsföring','Finn','Manus, inspelningar och lansering')+stat('Analys','Freya','Sociala medier, köp och produkter')+stat('Coach','Jack','Mitt på gården')+'</div>'+
-   '<p>Välj en person på gården eller klicka på Start working hos analytikern. Farm körs lokalt på din Mac.</p>'+
+   '<p>Öppna din privata Farm för att prata med Finn, Freya eller Jack. Du kan fortsätta samtalet även när din Mac är avstängd.</p>'+
    (ready?'<p>Sammanställningen följer med när du öppnar Farm. '+h([snap.sales?snap.period+' · '+snap.sales.count+' köp'+(snap.sales.revenue!=null?' · '+krf(snap.sales.revenue):''):'',social.length?'Instagram · '+count(social[0].value)+' följare':''].filter(Boolean).join(' / '))+'.</p>':'<p>Inga siffror att skicka just nu. Du kan fortfarande öppna Farm.</p>')+
    '<div class="actions">'+launch+'<button class="button secondary" data-farm-refresh>Hämta siffror</button></div></div>')+
    (!online.adminSecret()?'<p class="metric-notice">Lås upp <a href="#sales">Försäljning</a> för veckans intäkter och jämförelse.</p>':'');

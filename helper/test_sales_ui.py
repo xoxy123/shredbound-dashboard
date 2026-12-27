@@ -94,9 +94,11 @@ class SalesUITest(unittest.TestCase):
     def test_farm(self):
         self.unlock()
         self.find("nav a[href='#farm']").click()
-        link = self.find('a[href^="http://127.0.0.1:47329/"]')
+        link = self.find('a[href^="https://dashboard-farm-wille.gabriel-erikss137086.chatgpt.site/"]')
         expect(self.find("#main")).to_contain_text("340 följare")
         href = link.get_attribute("href")
+        self.assertEqual(urlsplit(href).query, "company=shredbound")
+        self.assertEqual(link.get_attribute("rel"), "noopener noreferrer")
         self.assertNotIn(TEST_ADMIN,href)
         data = json.loads(unquote(urlsplit(href).fragment.removeprefix("metrics=")))
         self.assertEqual(data["company"],"shredbound")

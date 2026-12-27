@@ -104,4 +104,4 @@ The installer keeps the existing plans and private archive configuration. Supply
 
 ## Farm
 
-Use the Farm tab to open the Mac-only worker map. It passes public totals or unlocked weekly totals and available Instagram counts through a URL fragment. The receiving service checks the company and strips the fragment. Choose Start working to analyze the snapshot. Never pass admin secrets, customer lists or raw payments. Keep the Mac service and private inbox outside the public app.
+Use the Farm tab to open the private Dashboard Farm site for Shredbound. It passes public totals or unlocked weekly totals and available Instagram counts through a URL fragment. The receiving service checks the company and strips the fragment. Ask Freya to analyze the snapshot. Never pass admin secrets, customer lists or raw payments. Keep private worker conversations outside the public app.
